@@ -1,8 +1,12 @@
+# HWP 1.20의 폰트 및 도움말 파일
+# 이 파일들은 배포하지 않음.
 ASCII.SFT
 HANGUL.SFT
-hanja_ko.txt
 HANJA.SFT
-HWP.HLP
 JAPAN.SFT
 SPECIAL1.SFT
 SPECIAL2.SFT
+HWP.HLP
+
+# 우리가 작성한 파일이지만 이 폴더에 둔다
+hanja_ko.txt
