@@ -154,7 +154,7 @@ LINK_LAB = [('다음 화일', ''), ('번호 연결', ''), ('각주 연결', '')]
 PAPER_LAB = [('용지 종류', ''), ('용지 공급', '')]
 OPT_LAB = [('자간', ''), ('줄간 확대', ''), ('인쇄 방향', ''), ('자형 대치', '')]
 SUPPLY = ['연 속', '낱 장']; PDIR = ['가로', '세로']
-DEF_POPT = {'copies': 1, 'range': 0, 'from': 1, 'to': 1, 'pageno': 1, 'noteno': 1, 'supply': 0, 'link_no': True, 'link_note': False, 'gap': 1, 'lead': 1, 'dir': 0}
+DEF_POPT = {'copies': 1, 'range': 0, 'from': 1, 'to': 1, 'pageno': 1, 'noteno': 1, 'supply': 0, 'link_no': True, 'link_note': False, 'gap': 1, 'lead': 1, 'dir': 0, 'hg': 1}
 # 대화상자: (상자 x0,y0,x1,y1, 제목, 제목y, 구분선y)
 DLG = {
     'font':   ((232,19,397,247), '글자 모양',  20, 36),
@@ -303,12 +303,12 @@ def roma_feed(buf, c):
     return out, buf
 KNAMES = ['명조', '고딕', '샘물']; ENAMES = ['명조', '윗첨자', '아래첨자', '이탤릭', '필기체', '고딕']   # 영문 벌: 0 명조(굵은 글꼴, 기본), 5 고딕(가는 글꼴)
 def font_idx(names): return (KNAMES.index(names['K']) if names['K'] in KNAMES else 0) | (ENAMES.index(names['E']) << 4 if names['E'] in ENAMES else 0)
-# ---------- 자체 문서 포맷 .r89wp (UTF-8 텍스트, 한 줄에 JSON 하나) ----------
+# ---------- 자체 문서 포맷 .r89wp (zip: doc.jsonl = UTF-8 글, 한 줄에 JSON 하나 + pics/ 그림 파일. 1판은 zip 없는 JSON 줄 파일이며 지금도 읽는다) ----------
 #   1줄째: {"retroWP89": 1}            포맷 버전
 #   그다음 문단마다 한 줄: {"fmt": {기본값과 다른 문단 모양만}, "runs": [["글", 속성, 글꼴], ...]}   (속성·글꼴이 같은 글자끼리 묶음)
 EXT = '.r89wp'
-R89_VERSION = 1                                    # 문서 파일(.r89wp)의 형식 번호 (프로그램 버전과는 별개)
-VERSION = '1.0'
+R89_VERSION = 2                                    # 문서 파일(.r89wp)의 형식 번호 (프로그램 버전과는 별개)
+VERSION = '1.0.1'
 import re
 MD_ESC = re.compile(r'([\\`*_<&])')
 import unicodedata, urllib.parse
@@ -450,16 +450,44 @@ def write_r89wp(path, paras, remarks='', paper=None, margin=None, tabs=None, cus
     if tabs and list(tabs) != DEF_TABS: head['tabs'] = list(tabs)      # 탭 위치도 기본값과 다를 때만
     hj = hf_to_json(hf, hf_used(paras))
     if hj: head['hf'] = hj                                  # 머릿말·꼬릿말 (있을 때만)
+    import zipfile, base64
+    files = []                                              # 그림은 base64 대신 이진 파일로 zip 안에 따로 넣는다
+    for i, e in (head.get('hf') or {}).items():
+        pj = e.get('pic')
+        if pj:
+            name = 'pics/%s.%s' % (i, 'jpg' if str(pj.get('f')).upper() == 'JPEG' else 'png')
+            files.append((name, base64.b64decode(pj.pop('d')))); pj['z'] = name
     lines = [json.dumps(head, ensure_ascii=False)]
     for par in paras: lines.append(json.dumps(par_json(par), ensure_ascii=False, separators=(',', ':')))
     tmp = path + '.tmp'
-    with open(tmp, 'w', encoding='utf-8', newline='\n') as fh: fh.write('\n'.join(lines) + '\n')
+    with zipfile.ZipFile(tmp, 'w') as z:                    # 시각을 고정해 같은 문서는 같은 파일이 되게 한다
+        zi = zipfile.ZipInfo('doc.jsonl', (1980, 1, 1, 0, 0, 0)); zi.compress_type = zipfile.ZIP_DEFLATED; zi.external_attr = 0o644 << 16
+        z.writestr(zi, ('\n'.join(lines) + '\n').encode('utf-8'), compresslevel=9)
+        for name, data in files:
+            zi = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0)); zi.compress_type = zipfile.ZIP_STORED; zi.external_attr = 0o644 << 16
+            z.writestr(zi, data)                            # 그림은 이미 압축된 JPEG/PNG이므로 그대로
     os.replace(tmp, path)
 def read_r89wp(path):
-    with open(path, encoding='utf-8') as fh: rows = [l for l in fh.read().split('\n') if l.strip()]
+    import zipfile, base64
+    zf = None
+    with open(path, 'rb') as fh: magic = fh.read(2)
+    if magic == b'PK':                                      # 2판: zip (doc.jsonl + 그림 파일)
+        try:
+            zf = zipfile.ZipFile(path); text = zf.read('doc.jsonl').decode('utf-8')
+        except (zipfile.BadZipFile, KeyError): raise ValueError('retroWP89 문서가 아닙니다')
+    else:                                                   # 1판: zip 없는 JSON 줄 파일
+        with open(path, encoding='utf-8') as fh: text = fh.read()
+    rows = [l for l in text.split('\n') if l.strip()]
     head = json.loads(rows[0])
     if 'retroWP89' not in head: raise ValueError('retroWP89 문서가 아닙니다')
     if head['retroWP89'] > R89_VERSION: raise ValueError('더 새로운 버전의 문서입니다')
+    if zf:
+        for e in (head.get('hf') or {}).values():
+            pj = e.get('pic')
+            if pj and 'z' in pj:
+                try: pj['d'] = base64.b64encode(zf.read(pj.pop('z'))).decode('ascii')
+                except KeyError: e.pop('pic')                # 그림 파일이 빠진 문서는 그림만 뺀다
+        zf.close()
     paras = []
     for l in rows[1:]: paras.append(par_from_json(json.loads(l)))
     return paras, head
@@ -914,7 +942,7 @@ class Editor(QWidget):
         hp = os.path.join(hwpdir, 'HANJA.SFT')
         hanja = R.load_sft(hp)[0] if os.path.exists(hp) else None
         self.cv = Canvas(fonts, hanja)
-        self.pft = PFTF.find_pft(hwpdir, PFT_MODE)          # 24핀 프린터 글꼴: 있으면 PDF 출력에 쓴다 (없으면 화면 글꼴을 그대로 확대)
+        self.pfts = {}                                       # 24핀 프린터 글꼴 (HANGUL1/2 따로): 있으면 PDF 출력에 쓴다. 인쇄 > 인쇄옵션 > 자형 대치에서 고른다
         self.paras = [Para()]; self.cur = (0, 0); self.want = 0
         self.hangul = False; self.ja = None; self.zen = None; self.kbd = None; self.rbuf = ''; self.insert = True; self.comp = None; self.cur_attr = 0; self.cur_font = 0
         self.top = 0; self.path = None; self.last_del = None; self.last_op = None; self._op_set = False; self.last_menu = 1      # F10은 마지막으로 열었던 메뉴에서 열린다 (처음에는 서류철)
@@ -923,6 +951,7 @@ class Editor(QWidget):
         self.md_ok = False; self.inverted = False; self.clock = True; self.ruler_on = True                     # 화면 설정: 배경색 바꿈(흰 바탕에 파란 글자), 시계 표시
         self.tabs = list(DEF_TABS); self.tabmode = None              # 탭 위치(문서 속성), 탭설정 중 상태
         self.popt = dict(DEF_POPT)                                   # 인쇄 상자의 나머지 설정 (문서에는 저장하지 않음)
+        if PFT_MODE in ('1', '2'): self.popt['hg'] = int(PFT_MODE)   # --pft 1|2: 처음 고른 자형 (auto는 HANGUL1)
         self.xtra = {}; self.remarks = ''; self.dialog = None; self.saved = None; self.prefix = None; self.find_text = ''; self.find_opt = ''; self.repl_text = ''; self.repl_opt = ''; self.confirm = None; self.rep = None; self.drw = None; self.line_style = 0; self.quit_ask = False; self.quit_after = False; self.clean_sig = None
         self.anchor = None; self.clip = None; self.clip_text = ''; self._marks = False; self.preview = False
         self.game = None; self.gtimer = QTimer(self); self.gtimer.timeout.connect(self.game_tick); self.gtime = 0.0
@@ -1270,7 +1299,7 @@ class Editor(QWidget):
     def fn_block(self, mid, num):
         """각주 하나의 글: {'ps': 번호를 넣은 문단들, 'lines', 'xtra', 'hs': 줄마다 높이}"""
         paras = self.hf[mid][1]
-        key = (mid, num, tuple((str(c), at(c), fo(c)) for q in paras for c in q), tuple(tuple(sorted(pfmt(q).items())) for q in paras), MARKS_ON)
+        key = (mid, num, tuple((str(c), at(c), fo(c)) for q in paras for c in q), tuple(tuple(sorted(pfmt(q).items())) for q in paras), MARKS_ON, self.popt['lead'])
         cache = self.__dict__.setdefault('_fnc', {})
         if key in cache: return cache[key]
         ps = []
@@ -1281,7 +1310,7 @@ class Editor(QWidget):
                 else: r.append(ch)
             r.fmt = dict(q.fmt) if getattr(q, 'fmt', None) else None; ps.append(r)
         lines, xtra = self.layout_of(ps)
-        blk = dict(ps=ps, lines=lines, xtra=xtra, hs=[max(2, h + sp) for (_pi, _s, _e, _x, h, sp) in lines])
+        blk = dict(ps=ps, lines=lines, xtra=xtra, hs=[self.hh_of(h, sp) for (_pi, _s, _e, _x, h, sp) in lines])
         if len(cache) > 300: cache.clear()
         cache[key] = blk; return blk
     def hf_marks(self):
@@ -1844,7 +1873,7 @@ class Editor(QWidget):
         cv = self.cv
         cv.frame(5, 2, 425, 477)
         pages = self.paginate(); self.pv = max(0, min(self.pv, len(pages) - 1)); n = self.pv + 1
-        step = lambda h, sp: max(1, 6 * (h // 16) + sp * 6 // 16)
+        step = lambda h, sp: max(1, 6 * (h // 16) + sp * self.popt['lead'] * 6 // 16)
         occ = self.fn_occ() if self.has_fn() else {}
         def put(ps, lines, xtra, y, occ=None):
             for pi, s_, e, x0, h, sp in lines:
@@ -2046,6 +2075,15 @@ class Editor(QWidget):
         T, B = mm(m['위쪽 여백'] + m['머릿말 길이']), mm(m['아래 여백'] + m['꼬릿말 길이'])      # 머릿말·꼬릿말 자리는 본문 밖
         s = max(1, (pw - L - R) // 640)
         return {'pw': pw, 'ph': ph, 'L': L, 'T': T, 's': s, 'cap': max(16, (ph - T - B) // s), 'hp': mm(m['머릿말 길이']) // s, 'fp': mm(m['꼬릿말 길이']) // s, 'fe': (mm(m['꼬릿말 길이']) // s) * 3 // 2, 'bot': mm(m['꼬릿말 길이']) // s + (((mm(m['꼬릿말 길이']) // s) * 3 // 2) if self.has_fn() else 0)}      # hp, fp: 머릿말·꼬릿말 자리의 높이 (원본 점)
+    def cur_pft(self):
+        """지금 고른 24핀 글꼴(없거나 --pft off면 None)"""
+        if PFT_MODE == 'off': return None
+        w = self.popt['hg']
+        if w not in self.pfts: self.pfts[w] = PFTF.find_pft(self.res, str(w))
+        return self.pfts[w]
+    def hh_of(self, h, sp):
+        """출력과 페이지 정돈에서 한 줄이 차지하는 높이: 문단 모양의 줄 간격에 인쇄옵션의 줄간 확대를 곱한다 (편집 화면에는 영향 없음)"""
+        return max(2, h + sp * self.popt['lead'])
     def paginate(self):
         """쪽 나누기: 각 쪽에 들어갈 줄 번호 목록 (쪽 나눔 표시나 칸이 차면 다음 쪽). 각주는 그 표식이 있는 줄과 같은 쪽 아래에 붙이고,
         자리가 모자라면 각주의 첫 줄만 이 쪽에 두고 나머지는 다음 쪽 아래로 넘긴다 (self.fnpages: 쪽마다 [(각주, 시작 줄, 끝 줄)])"""
@@ -2064,7 +2102,7 @@ class Editor(QWidget):
             if self.paras[pi].auto: continue                 # 자동 쪽 나눔 줄은 쪽 계산에 넣지 않는다 (쪽은 칸 수로 다시 계산)
             if self.is_pb(pi):
                 cur.append(li); t, pend = place(pend, y); pages.append(cur); fnp.append(t); cur, y = [], 0; continue
-            hh = max(2, h + sp)
+            hh = self.hh_of(h, sp)
             new = [(self.fn_block(*occ[(pi, i)]), 0) for i in range(s, e) if (pi, i) in occ] if occ else []
             if cur:
                 need = sum(b['hs'][a] for b, a in pend + new)
@@ -2097,10 +2135,10 @@ class Editor(QWidget):
         """쪽마다 원본 크기(640 x (머릿말 자리 + 쪽 높이 + 꼬릿말 자리)) 1비트 그림 (검은 글자, 흰 종이)"""
         g = self.geom(); pages = []; hp, fp = g['hp'], g['fp']
         allp = self.paginate(); marks = self.hf_marks(); fnp = self.fnpages; occ = self.fn_occ() if self.has_fn() else {}; bot = g['bot']
-        self.pplaces = {}
+        self.pplaces = {}; pft = self.cur_pft()
         for n in (range(len(allp)) if sel is None else [n for n in sel if n < len(allp)]):
             pg = allp[n]; self.pplaces[n] = []
-            if self.pft: pcv = PrintCanvas(self.cv.f, self.cv.hanja, self.pft, (640, hp + g['cap'] + bot))
+            if pft: pcv = PrintCanvas(self.cv.f, self.cv.hanja, pft, (640, hp + g['cap'] + bot))
             else: pcv = Canvas(self.cv.f, self.cv.hanja); pcv.im = Image.new('RGB', (640, hp + g['cap'] + bot), BG)
             def put(ps, lines, xtra, y, occ=None):
                 for pi, s_, e, x0, h, sp in lines:
@@ -2112,7 +2150,7 @@ class Editor(QWidget):
                             for d in self.fn_label(occ[(pi, i)][1]): pcv.cell(x, y + h - 16, d, 0, False, False, None, 0x10); x += 8
                             x += 8 * (FN_W - len(self.fn_label(occ[(pi, i)][1])))
                         x += 8 * xtra.get((pi, i), 0)
-                    y += max(2, h + sp)
+                    y += self.hh_of(h, sp)
             y = hp
             for li in pg:
                 pi, s_, e, x0, h, sp = self.lines[li]
@@ -2120,13 +2158,13 @@ class Editor(QWidget):
                 info = self.picinfo.get(pi) if len(self.paras[pi]) == 1 else None
                 if info:
                     bw, bh = info['cols'] * 8, info['rows'] * 16; bx = info['x0'] * 8
-                    if PIC_DITHER and self.pft: pcv.put_pic(info['pic'], bx, y, bw, bh)
+                    if PIC_DITHER and pft: pcv.put_pic(info['pic'], bx, y, bw, bh)
                     elif PIC_DITHER: im, dx, dy = pic_scaled(info['pic'], bw - 2, bh - 2, True); pcv.im.paste(pic_tint(im, FG, BG), (bx + 1 + dx, y + 1 + dy))
                     else: self.pplaces[n].append((info['pic'], bx + 1, y + 1, bw - 2, bh - 2))      # 회색조 그림은 PDF에 따로 얹는다 (쪽 비트맵에는 빈 칸)
                     for xx0, yy0, xx1, yy1 in ((bx, y, bx + bw, y + 1), (bx, y + bh - 1, bx + bw, y + bh), (bx, y, bx + 1, y + bh), (bx + bw - 1, y, bx + bw, y + bh)): pcv.rect(xx0, yy0, xx1, yy1, FG)
                     cps, cl, cx = info['cap']; put(cps, cl, cx, y + bh)
                 else: put(self.paras, [(pi, s_, e, x0, h, sp)], self.xtra, y, occ)
-                y += max(2, h + sp)
+                y += self.hh_of(h, sp)
             fl = fnp[n]
             if fl:
                 y = hp + g['cap'] + g['fe'] - sum(b['hs'][j] for b, a, z in fl for j in range(a, z))
@@ -2137,7 +2175,7 @@ class Editor(QWidget):
                 num = n + self.popt['pageno']
                 ps_ = self.hf_for(which, n + 1, marks, num)
                 if not ps_: continue
-                ps, lines, xtra, hs = self.hf_lines(ps_, num, lambda h, sp: max(2, h + sp))
+                ps, lines, xtra, hs = self.hf_lines(ps_, num, self.hh_of)
                 put(ps, lines, xtra, (hp + g['cap'] + bot - sum(hs)) if bottom else 0)      # 꼬릿말은 자리 맨 아래에 맞추고, 머릿말은 맨 위에서 시작
             pages.append(pcv.im.convert('L').point(lambda v: 0 if v > 200 else 255).convert('1'))
         return pages
@@ -2665,8 +2703,10 @@ class Editor(QWidget):
                 if j == 0: setp('gap', 0, 9, '자간? (0 - 9)', 96)()
                 elif j == 1: setp('lead', 1, 9, '줄간 확대? (1 - 9)', 96)()
                 elif j == 2: po['dir'] ^= 1
-                else: self.show_msg(['아직 구현되지 않았습니다'])
-            return self.open_pop(OPT_LAB, 193, 304, 461, cb, vals=lambda: [str(po['gap']), str(po['lead']), PDIR[po['dir']], 'HANGUL2'], vx=400, keep=True)
+                else:
+                    po['hg'] = 3 - po['hg']                 # 자형 대치: HANGUL1 <-> HANGUL2 (PDF에 쓰는 24핀 글꼴)
+                    if not self.cur_pft(): self.show_msg(['24핀 글꼴(PFT)을 쓸 수 없습니다', '(자원 폴더의 ASCII.PFT, HANGUL%d.PFT 또는 --pft off)' % po['hg']])
+            return self.open_pop(OPT_LAB, 193, 304, 461, cb, vals=lambda: [str(po['gap']), str(po['lead']), PDIR[po['dir']], 'HANGUL%d' % po['hg']], vx=400, keep=True)
         if i == 8:
             def cb(j): d['out'] = OUT_POP[j][0]
             return self.open_pop(OUT_POP, 210, 320, 405, cb, d['out'])

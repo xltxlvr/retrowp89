@@ -33,4 +33,4 @@ exe = EXE(
 )
 if sys.platform == 'darwin':
     app = BUNDLE(exe, name=APP + '.app', icon='retrowp89.ico', bundle_identifier='kr.novadehi.retrowp89.full',
-                 info_plist={'CFBundleShortVersionString': '1.0', 'NSHighResolutionCapable': True})
+                 info_plist={'CFBundleShortVersionString': '1.0.1', 'NSHighResolutionCapable': True})

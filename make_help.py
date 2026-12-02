@@ -61,6 +61,10 @@ def convert(md):
     out = []; lines = md.split('\n'); i = 0; first_h1 = True
     while i < len(lines):
         ln = lines[i]
+        if ln.strip() == '## 화면 모습':                      # 스크린샷 표는 도움말 화면에 넣지 않는다
+            i += 1
+            while i < len(lines) and not lines[i].startswith('## '): i += 1
+            continue
         if ln.startswith('# '):
             t = clean(ln[2:]); out += ['', ' ' * ((W - dw(t)) // 2) + t, '=' * W, '']
         elif ln.startswith('## '):

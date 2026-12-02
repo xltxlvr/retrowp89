@@ -20,7 +20,7 @@ from setuptools import setup
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)
 APP_NAME = 'retroWP89'
-VERSION = '1.0'
+VERSION = '1.0.1'
 MAIN = 'retrowp89.py'
 
 
