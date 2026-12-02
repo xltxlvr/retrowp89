@@ -8,6 +8,13 @@ retroWP89는 1989년 무렵의 도스용 아래아한글 1.20(HWP 1.x)을 Python
 
 이 프로그램은 1.x 계열을 따릅니다. 2.10 파일은 글과 각주를 읽어 옵니다(표, 그림, 선은 건너뜁니다).
 
+## 화면 모습
+
+<table>
+<tr><td align="center"><img src="screenshots/screenshot_01.png" width="320" alt="처음 화면"><br>처음 화면</td><td align="center"><img src="screenshots/screenshot_02.png" width="320" alt="그림 박스가 있는 문서"><br>그림 박스가 있는 문서</td><td align="center"><img src="screenshots/screenshot_03.png" width="320" alt="글자 모양"><br>글자 모양</td></tr>
+<tr><td align="center"><img src="screenshots/screenshot_04.png" width="320" alt="문단 모양"><br>문단 모양</td><td align="center"><img src="screenshots/screenshot_05.png" width="320" alt="테트리스"><br>테트리스</td><td align="center"><img src="screenshots/screenshot_06.png" width="320" alt="인쇄 미리보기"><br>인쇄 미리보기</td></tr>
+</table>
+
 ## 어떻게 만들었나
 
 - Python 3, PySide6(창과 키 입력), Pillow(그림 그리기)로 만들었습니다. 화면은 640 x 480 점 그림 한 장에 원본처럼 점 단위로 직접 그리고, 창에서는 정수 배로 늘려 보입니다. 글꼴 파일을 읽는 부분은 retrowp89_render.py에 있습니다.
