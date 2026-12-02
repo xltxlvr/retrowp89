@@ -86,10 +86,11 @@ class PFT:
             hasf = 1 if f else 0
             r = self._han_parts(fk, int(INI_TAB[fk][hasf][v]), c, hasf, v, int(FIN_TAB[fk][v]), f)
             return (r, 24) if r else None
-        if 0x3131 <= o <= 0x3163 or o == 0x318D:
+        if 0x3131 <= o <= 0x3163 or o in (0x318D, 0x318E):
             base, ni, nm, nf = HAN_LAYOUT[fk]; g = self.han[0]
             if ch in CHO: r = g[base + CHO.index(ch)]
             elif ch == 'ㆍ': r = g[base + ni * 31 + (29 if fk == 0 else 0) + 27]
+            elif ch == 'ㆎ': r = g[base + ni * 31 + (29 if fk == 0 else 0) + 28]
             elif ch in VN: r = g[base + ni * 31 + (29 if fk == 0 else 0) + VN.index(ch)]
             else: return None
             return (r, 24) if r != bytes(72) else None

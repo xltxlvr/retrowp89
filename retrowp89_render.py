@@ -65,7 +65,7 @@ class Fonts:
         elif 19 <= f <= 29: fi = f - 2
         else: return None
         c = i - 2
-        vch = VN[v] if v < 21 else 'ㅡ'          # 아래아(ㆍ)는 ㅗㅛㅡ 계열로 처리
+        vch = VN[v] if v < 21 else 'ㅣ' if code & 0x3E0 == 31 << 5 else 'ㅡ'          # 아래아(ㆍ)는 ㅗㅛㅡ 계열, 아래아+ㅣ(ㆎ, 중성 31)는 ㅣ 계열로 처리 (추정)
         hasf = 1 if fi else 0
         g0 = GRP[vch]
         ni, bi, bm, bf = self.HAN_FONTS[font]
@@ -86,6 +86,7 @@ class Fonts:
         ni, bi, bm, bf = self.HAN_FONTS[font]
         if ch in 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ': return self.han[bi + 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'.index(ch)]
         if ch == 'ㆍ': return self.han[bm + (29 if font == 0 else 0) + 27]      # 낱 아래아 (옛 중성 30 = 번호 27)
+        if ch == 'ㆎ': return self.han[bm + (29 if font == 0 else 0) + 28]      # 낱 아래아+ㅣ (옛 중성 31 = 번호 28)
         if ch in VN: return self.han[bm + (29 if font == 0 else 0) + VN.index(ch)]
         return 0
 

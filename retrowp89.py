@@ -208,11 +208,12 @@ JONG_L = ' ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊ
 C_OF = {c: i for i, c in enumerate(CHO_L)}
 V_OF = {c: i for i, c in enumerate(JUNG_L)}
 V_OF['ㆍ'] = 21        # 아래아: 조합형 중성 코드 30 (한글 2벌식에서 Shift+K)
+V_OF['ㆎ'] = 22        # 아래아+ㅣ: 조합형 중성 코드 31 (아래아 다음에 ㅣ(L)를 치면 이어진다)
 ARAEA = 30
 J_OF = {JONG_L[i]: i for i in range(1, 28) if JONG_L[i] in C_OF}
 COMP_J = {(1,19):3,(4,22):5,(4,27):6,(8,1):9,(8,16):10,(8,17):11,(8,19):12,(8,25):13,(8,26):14,(8,27):15,(17,19):18}
 SPLIT_J = {v: k for k, v in COMP_J.items()}
-COMP_V = {(8,0):9,(8,1):10,(8,20):11,(13,4):14,(13,5):15,(13,20):16,(18,20):19}
+COMP_V = {(21,20):22, (8,0):9,(8,1):10,(8,20):11,(13,4):14,(13,5):15,(13,20):16,(18,20):19}
 SPLIT_V = {v: k for k, v in COMP_V.items()}
 KEY2 = dict(zip('QWERTYUIOPASDFGHJKLZXCVBNM', 'ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔㅁㄴㅇㄹㅎㅗㅓㅏㅣㅋㅌㅊㅍㅠㅜㅡ'))   # 물리 키 기준(Caps Lock 무관)
 KEY2_SHIFT = {'Q':'ㅃ','W':'ㅉ','E':'ㄸ','R':'ㄲ','T':'ㅆ','O':'ㅒ','P':'ㅖ','K':'ㆍ'}
@@ -559,6 +560,7 @@ def pic_tint(im, ink, paper):
     return ImageOps.colorize(im.convert('L'), black=ink, white=paper)
 FNNO = '\uF374'                                    # 각주 편집창 안의 '각주 번호' 표식 (화면에는 ?, 인쇄할 때 일련번호)
 FN_W = 1                                           # 각주 표식이 차지하는 칸: 편집할 때 1칸, 인쇄 때는 번호 자릿수
+FN_SEP = 1                                         # 각주와 다음 각주 사이에 더 두는 간격 (원본 점, 약 1포인트). 각주도 본문처럼 문단 모양의 줄 간격만 따른다
 FN_GAP = 20                                        # 본문과 각주 사이 (원본 점): 위 띄움 12 + 구분선 1 + 아래 띄움 7 (구분선은 원본에 없는 현대식 모양)
 FN_RULE = 7                                        # 구분선은 각주 첫 줄 위 이만큼 (원본 점)
 class MarkIdx(dict):
@@ -690,7 +692,7 @@ class Canvas:
         elif ch == '○': r = (O_GLYPH, 8)
         elif 0xAC00 <= o <= 0xD7A3: r = (f.syllable(u2code(ch), fk) or 0, 16)
         elif ch in REV: r = (f.syllable(REV[ch], fk) or 0, 16)
-        elif 0x3131 <= o <= 0x3163 or o == 0x318D:
+        elif 0x3131 <= o <= 0x3163 or o in (0x318D, 0x318E):
             r = (f.jamo(ch, fk), 16)
         elif 0x3041 <= o <= 0x3093 or 0x30A1 <= o <= 0x30F6: r = (f.kana(ch, fk), 16)
         else:
@@ -1054,10 +1056,28 @@ class Editor(QWidget):
         self.swap_state()
         try: return self.is_dirty()
         finally: self.swap_state()
+    def do_new(self):
+        self.paras = [Para()]
+        self.cur = (0, 0)
+        self.hs = 0
+        self.path = None
+        self.remarks = ''
+        self.paper = DEF_PAPER
+        self.custom = list(CUSTOM_MM)
+        self.margin = dict(DEF_MARGIN)
+        self.tabs = list(DEF_TABS)
+        self.top = 0
+        self.anchor = None
+        self.page_no = 1
+        self.hf = hf_fresh()
+        self.relayout()
+        self.redraw()
+        self.clean_sig = self.doc_sig()
     def finish(self):
         """질문(저장할까요?)이 끝난 뒤: 끝내기였으면 끝내고, 화면 닫기였으면 이 창을 닫는다"""
-        m, self.after = self.after, 'quit'
+        m, self.after = self.after, 'quit'; self.quit_after = False
         if m == 'close': self.do_close()
+        elif m == 'new': self.do_new()
         elif m == 'toc': self.open_dialog('tocm')                    # 저장 질문 뒤에 목차 만들기를 이어 한다
         else: self.do_quit()
     def quit_key(self, k):
@@ -1293,7 +1313,7 @@ class Editor(QWidget):
                     else: occ[(pi, i)] = (mid, None)
         return occ
     @staticmethod
-    def fn_label(num): return str(num) if num else '*'      # 인쇄할 때 본문 각주 표식 자리에 찍는 것 (번호 없는 각주는 별표)
+    def fn_label(num): return '%d)' % num if num else '*'      # 인쇄할 때 본문 각주 표식 자리에 윗첨자로 찍는 것: 1) 2) ... (번호 없는 각주는 별표)
     def fn_width(self):
         occ = self.fn_occ()
         return max([len(self.fn_label(v[1])) for v in occ.values()] or [1])
@@ -1312,7 +1332,8 @@ class Editor(QWidget):
                 else: r.append(ch)
             r.fmt = dict(q.fmt) if getattr(q, 'fmt', None) else None; ps.append(r)
         lines, xtra = self.layout_of(ps)
-        blk = dict(ps=ps, lines=lines, xtra=xtra, hs=[self.hh_of(h, sp) for (_pi, _s, _e, _x, h, sp) in lines])
+        blk = dict(ps=ps, lines=lines, xtra=xtra, hs=[self.hh_of(h, sp) for (_pi, _s, _e, _x, h, sp) in lines],
+                   gap=FN_SEP)                                                       # gap: 다음 각주와의 사이 (원본에 없는 기능)
         if len(cache) > 300: cache.clear()
         cache[key] = blk; return blk
     def hf_marks(self):
@@ -1940,10 +1961,10 @@ class Editor(QWidget):
         fl = [(b, a, z) for b, a, z in self.fnpages[self.pv]]
         if fl:                                                          # 각주: 본문 아래 칸 맨 아래에 붙인다 (원본 화면의 위치와 대조)
             g = self.geom()
-            y = 36 + (g['cap'] + g['fe']) * 6 // 16 - sum(step(*b['lines'][j][4:6]) for b, a, z in fl for j in range(a, z))
+            y = 36 + (g['cap'] + g['fe']) * 6 // 16 - sum(step(*b['lines'][j][4:6]) for b, a, z in fl for j in range(a, z)) - sum(b['gap'] * 6 // 16 for b, a, z in fl[:-1])
             cv.rect(11, y - 3, 11 + int(80 * 3.69 / 3), y - 2, FG)      # 구분선: 글 너비의 1/3
             for b, a, z in fl:
-                put(b['ps'], b['lines'][a:z], b['xtra'], y); y += sum(step(*b['lines'][j][4:6]) for j in range(a, z))
+                put(b['ps'], b['lines'][a:z], b['xtra'], y); y += sum(step(*b['lines'][j][4:6]) for j in range(a, z)) + b['gap'] * 6 // 16
         marks = self.hf_marks(); num = n + self.popt['pageno'] - 1
         hd, ft = self.hf_for('H', n, marks, num), self.hf_for('F', n, marks, num)
         if hd:
@@ -1990,10 +2011,10 @@ class Editor(QWidget):
         self.rbuf = ''
     def comp_char(self):
         cho, jung, jong = self.comp
-        if cho is not None and jung == 21:      # 아래아가 낀 글자는 옛한글 코드로
-            return code_to_char(0x8000 | ((cho+2) << 10) | (ARAEA << 5) | (1 if jong == 0 else (jong + 1 if jong <= 16 else jong + 2)))
+        if cho is not None and jung in (21, 22):      # 아래아(ㆍ)나 아래아+ㅣ(ㆎ)가 낀 글자는 옛한글 코드로
+            return code_to_char(0x8000 | ((cho+2) << 10) | ((ARAEA if jung == 21 else ARAEA + 1) << 5) | (1 if jong == 0 else (jong + 1 if jong <= 16 else jong + 2)))
         if cho is not None and jung is not None: return make_syl(cho, jung, jong)
-        return CHO_L[cho] if cho is not None else ('ㆍ' if jung == 21 else JUNG_L[jung])
+        return CHO_L[cho] if cho is not None else ('ㆍ' if jung == 21 else 'ㆎ' if jung == 22 else JUNG_L[jung])
     def comp_start(self, cho, jung): self.comp = [cho, jung, 0]; self.put(self.comp_char())
     def comp_update(self): self._op_set = True; p, c = self.cur; self.paras[p][c-1] = ac(self.comp_char(), at(self.paras[p][c-1]), fo(self.paras[p][c-1]))
     def hangul_key(self, j):
@@ -2131,7 +2152,7 @@ class Editor(QWidget):
         def place(pend, y):
             if not pend: return [], []
             avail = cap + fe - y - FN_GAP
-            take = [[b, a, a + 1] for b, a in pend]; used = sum(b['hs'][a] for b, a in pend)
+            take = [[b, a, a + 1] for b, a in pend]; used = sum(b['hs'][a] for b, a in pend) + sum(b['gap'] for b, a in pend[:-1])
             for t in take:
                 b = t[0]
                 while t[2] < len(b['hs']) and used + b['hs'][t[2]] <= avail: used += b['hs'][t[2]]; t[2] += 1
@@ -2144,7 +2165,7 @@ class Editor(QWidget):
             hh = self.hh_of(h, sp)
             new = [(self.fn_block(*occ[(pi, i)]), 0) for i in range(s, e) if (pi, i) in occ] if occ else []
             if cur:
-                need = sum(b['hs'][a] for b, a in pend + new)
+                need = sum(b['hs'][a] for b, a in pend + new) + sum(b['gap'] for b, a in (pend + new)[:-1])
                 if y + hh > cap or (need and y + hh + FN_GAP + need > cap + fe):
                     t, pend = place(pend, y); pages.append(cur); fnp.append(t); cur, y = [], 0
             pend = pend + new; cur.append(li); y += hh
@@ -2206,10 +2227,10 @@ class Editor(QWidget):
                 y += self.hh_of(h, sp)
             fl = fnp[n]
             if fl:
-                y = hp + g['cap'] + g['fe'] - sum(b['hs'][j] for b, a, z in fl for j in range(a, z))
+                y = hp + g['cap'] + g['fe'] - sum(b['hs'][j] for b, a, z in fl for j in range(a, z)) - sum(b['gap'] for b, a, z in fl[:-1])
                 pcv.rect(0, y - FN_RULE, 640 // 3, y - FN_RULE + 1, FG)      # 구분선: 글 너비의 1/3
                 for b, a, z in fl:
-                    put(b['ps'], b['lines'][a:z], b['xtra'], y); y += sum(b['hs'][j] for j in range(a, z))
+                    put(b['ps'], b['lines'][a:z], b['xtra'], y); y += sum(b['hs'][j] for j in range(a, z)) + b['gap']
             for which, bottom in (('H', False), ('F', True)):
                 num = n + self.popt['pageno']
                 ps_ = self.hf_for(which, n + 1, marks, num)
@@ -3379,7 +3400,9 @@ class Editor(QWidget):
             if self.path and self.path.lower().endswith(('.txt', EXT)): self.write(self.path); self.show_msg(['저장했습니다'] + ([os.path.splitext(os.path.basename(self.path))[0] + '.md 도 만들었습니다'] if self.path.lower().endswith(EXT) and self.md_ok else []))
             else: self.open_dialog('saveas', os.path.splitext(os.path.basename(self.path))[0] + '.R89WP' if self.path else 'UNTITLED.R89WP')
         elif act == 'saveas': self.open_dialog('saveas', os.path.basename(self.path) if self.path and not self.path.lower().endswith('.hwp') else (os.path.splitext(os.path.basename(self.path))[0] + '.R89WP' if self.path else 'UNTITLED.R89WP'))
-        elif act == 'new': self.paras = [Para()]; self.cur = (0, 0); self.hs = 0; self.path = None; self.remarks = ''; self.paper = DEF_PAPER; self.custom = list(CUSTOM_MM); self.margin = dict(DEF_MARGIN); self.tabs = list(DEF_TABS); self.top = 0; self.anchor = None; self.page_no = 1; self.hf = hf_fresh(); self.relayout(); self.redraw(); self.clean_sig = self.doc_sig()
+        elif act == 'new':
+            if self.is_dirty(): self.after = 'new'; self.quit_ask = True; self.redraw()      # 저장 안 한 내용이 있으면 먼저 저장할지 묻는다 (ESC로 취소)
+            else: self.do_new()
         elif act == 'repag': self.commit(); self.repaginate()
         elif act == 'pgbrk': self.commit(); self.unpaginate(); self.page_break(); self.relayout(); self.scroll_to_cursor(); self.redraw()
         elif act == 'toc':
