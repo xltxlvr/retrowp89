@@ -77,7 +77,7 @@ A_OUT, A_SHADOW, A_SHADE, A_INV, A_UL, A_BOLD, A_TALL, A_WIDE = 1, 2, 4, 8, 16, 
 
 # 메뉴: 제목 상자 [x0,x1], 드롭다운 오른쪽 경계 x1  (DOSBox-X 캡처에서 측정)
 TITLE_BOX = [(8,31),(32,95),(96,143),(144,191),(192,239),(240,287),(288,335),(336,383),(384,463),(464,543)]
-DROP_X1 = [117,157,213,269,301,373,413,469,477,581]
+DROP_X1 = [117,157,253,269,301,373,413,469,477,581]
 SEP = None
 # (이름, 단축키, 동작, 사용 가능: 1=항상, 0=없음, 'B'=블록이 있을 때)
 MENUS = [
@@ -86,7 +86,8 @@ MENUS = [
     ('서류철', [('새  글','@N','new',1), ('불러오기','@O','open',1), ('저장하기','@S','save',1), ('새이름으로','','saveas',1),
               ('경로바꾸기','','nyi',0), ('도스명령어','@F0','nyi',0), ('끝','@X','quit',1)]),
     ('편집', [('원상복구','^Z','undo',1), ('오려두기','^X','cut','B'), ('복사','^C','copy','B'), ('붙이기','^V','paste',1),
-            ('지우기','^E','delblock','B'), ('블록 읽기','^KR','bread',1), ('블록 쓰기','^KW','bwrite','B')]),
+            ('지우기','^E','delblock','B'), ('블록 읽기','^KR','bread',1), ('블록 쓰기','^KW','bwrite','B'), SEP,
+            ('전체 선택','^A','selall',1), ('문단모양 복사','^K1','pfcopy',1), ('문단모양 적용','^K2','pfapply','F'), ('글자모양 복사','^K3','cfcopy',1), ('글자모양 적용','^K4','cfapply','G')]),      # 아래 다섯은 원본에 없는 기능
     ('입력', [('문자','@F2','chars',1), ('글자모양','@L','font',1), ('문단모양','@T','para',1), ('선그리기','@D','draw',1),
             ('상용구등록','^F3','phr_reg','B'), ('상용구실행','@I','phr_run',1), SEP, ('매크로정의','@B','nyi',0), ('여러번실행','@Z','nyi',0)]),
     ('찾기', [('찾기','^QF','find',1), ('바꾸기','^QA','repl',1), ('행으로','^G','goline',1), ('페이지','@G','gopage',1),
@@ -570,7 +571,7 @@ HFE_G = dict(x0=0, wc=80, ry=HF_Y + 1, ty=HF_Y + 1, by=STATUS_Y, part=True)     
 HF_NAMES = {'H': '머릿말', 'F': '꼬릿말', 'N': '각주', 'P': '그림 설명'}
 HF_SIDES = ['양 쪽  면', '짝 수  면', '홀 수  면']      # 0: 모든 쪽, 1: 짝수 쪽, 2: 홀수 쪽
 HF_SPECIAL = ['페이지 번호', '각  주 번호']
-HF_KEEP = ('hdr', 'ftr', 'para', 'font', 'special', 'cut', 'copy', 'paste', 'delblock', 'undo', 'marks', 'ruler', 'bg', 'clock', 'phr_reg', 'phr_run', 'tabs', 'help', 'about', 'chars',
+HF_KEEP = ('selall', 'pfcopy', 'pfapply', 'cfcopy', 'cfapply', 'hdr', 'ftr', 'para', 'font', 'special', 'cut', 'copy', 'paste', 'delblock', 'undo', 'marks', 'ruler', 'bg', 'clock', 'phr_reg', 'phr_run', 'tabs', 'help', 'about', 'chars',
            'cal', 'calc', 'phone', 'kbd', 'tetris', 'find', 'repl', 'gomark', 'goline', 'gopage', 'bread', 'bwrite', 'draw', 'nyi', 'fn', 'pic', 'pcap')      # 편집창을 연 채로 할 수 있는 일
 def hf_fresh(): return {}                          # 표식 번호 -> (면 0 양쪽/1 짝수/2 홀수, 문단 목록)
 PHRASE_N = 10
@@ -950,6 +951,7 @@ class Editor(QWidget):
         self.paper = DEF_PAPER; self.margin = dict(DEF_MARGIN); self.custom = list(CUSTOM_MM)      # 용지 종류, 여백(mm), 사용자 정의 용지(폭, 길이)
         self.md_ok = False; self.inverted = False; self.clock = True; self.ruler_on = True                     # 화면 설정: 배경색 바꿈(흰 바탕에 파란 글자), 시계 표시
         self.tabs = list(DEF_TABS); self.tabmode = None              # 탭 위치(문서 속성), 탭설정 중 상태
+        self.pf_clip = None; self.cf_clip = None                      # 복사해 둔 문단 모양, 글자 모양(속성, 글꼴)
         self.popt = dict(DEF_POPT)                                   # 인쇄 상자의 나머지 설정 (문서에는 저장하지 않음)
         if PFT_MODE in ('1', '2'): self.popt['hg'] = int(PFT_MODE)   # --pft 1|2: 처음 고른 자형 (auto는 HANGUL1)
         self.xtra = {}; self.remarks = ''; self.dialog = None; self.saved = None; self.prefix = None; self.find_text = ''; self.find_opt = ''; self.repl_text = ''; self.repl_opt = ''; self.confirm = None; self.rep = None; self.drw = None; self.line_style = 0; self.quit_ask = False; self.quit_after = False; self.clean_sig = None
@@ -1450,6 +1452,41 @@ class Editor(QWidget):
             if w + cwidth(c) > 24: more = True; break
             out += c; w += cwidth(c)
         return out + ('..' if more else ''), False
+    def sel_all(self):
+        """전체 선택: 문서 처음부터 끝까지를 블록으로 한다"""
+        self.commit(); self.unpaginate()
+        p = len(self.paras) - 1
+        self.anchor = (0, 0); self.cur = (p, len(self.paras[p]))
+        self.scroll_to_cursor(); self.redraw()
+    def pf_copy(self):
+        """문단 모양 복사: 블록이 있으면 첫 문단, 없으면 커서가 있는 문단의 모양"""
+        self.commit(); self.pf_clip = dict(pfmt(self.paras[self.fmt_paras()[0]])); self.redraw()
+    def pf_apply(self):
+        if self.pf_clip is None: return self.show_msg(['복사해 둔 문단 모양이 없습니다'])
+        self.commit(); self.unpaginate(); self.snap_op()
+        for p in self.fmt_paras():
+            if not isinstance(self.paras[p], Para): self.paras[p] = Para(self.paras[p])
+            f = dict(self.pf_clip); self.paras[p].fmt = f if any(DEF_FMT.get(k) != v for k, v in f.items()) else None
+        self.relayout(); self.scroll_to_cursor(); self.redraw()
+    def cf_copy(self):
+        """글자 모양 복사: 블록이 있으면 첫 글자, 없으면 커서 앞 글자(줄 처음이면 커서 위치 글자)의 속성과 글꼴"""
+        self.commit(); r = self.sel_range(); p, c = r[0] if r else self.cur; par = self.paras[p]
+        if r or c < len(par) and c == 0: ch = par[c]
+        elif c > 0: ch = par[c - 1]
+        else: ch = None
+        self.cf_clip = (at(ch), fo(ch)) if ch is not None else (self.cur_attr, self.cur_font); self.redraw()
+    def cf_apply(self):
+        """글자 모양 적용: 블록이 있으면 블록의 글자에, 없으면 이어서 칠 글자에"""
+        if self.cf_clip is None: return self.show_msg(['복사해 둔 글자 모양이 없습니다'])
+        self.commit(); a, f = self.cf_clip; r = self.sel_range()
+        if r:
+            self.unpaginate(); self.snap_op()
+            for p in range(r[0][0], r[1][0] + 1):
+                par = self.paras[p]
+                for i in range(r[0][1] if p == r[0][0] else 0, r[1][1] if p == r[1][0] else len(par)): par[i] = ac(str(par[i]), a, f)
+            self.anchor = None; self.sync_attr()
+        else: self.cur_attr = a; self.cur_font = f
+        self.relayout(); self.scroll_to_cursor(); self.redraw()
     def block_op(self, op):
         r = self.sel_range(); self.commit()
         cb = QApplication.clipboard()
@@ -1641,6 +1678,8 @@ class Editor(QWidget):
         if v == 'Y': return bool(w)                                   # 나눈 뒤에 쓰는 항목
         if v == 'M': return self.marks                                # 조판 문자 찾기: 표식 보이기 상태에서만
         if v == 'V': return bool(w) and not w['zoom']                 # 두 창이 다 보일 때만
+        if v == 'F': return self.pf_clip is not None                  # 복사해 둔 문단 모양이 있을 때
+        if v == 'G': return self.cf_clip is not None                  # 복사해 둔 글자 모양이 있을 때
         return (self.sel_range() is not None) if v == 'B' else bool(v)
     def label_of(self, it):
         if it[2] == 'marks' and self.marks: return '표식 감추기'
@@ -2781,6 +2820,9 @@ class Editor(QWidget):
             if pre == 'N':
                 a = {Qt.Key_H: 'hdr', Qt.Key_F: 'ftr', Qt.Key_N: 'fn', Qt.Key_S: 'special', Qt.Key_P: 'repag', Qt.Key_G: 'pic', Qt.Key_C: 'pcap'}.get(k)
                 if a: return self.run(a)
+            if pre == 'K':
+                a = {Qt.Key_1: 'pfcopy', Qt.Key_2: 'pfapply', Qt.Key_3: 'cfcopy', Qt.Key_4: 'cfapply'}.get(k)
+                if a: return self.run(a)
             if pre == 'W':
                 a = {Qt.Key_V: 'wv', Qt.Key_H: 'wh', Qt.Key_C: 'wc', Qt.Key_X: 'wx', Qt.Key_S: 'ws', Qt.Key_Z: 'wz'}.get(k)
                 if a and self.en_of(next(it for it in MENUS[7][1] if it and it[2] == a)): return self.run(a)
@@ -2788,6 +2830,8 @@ class Editor(QWidget):
         if ctrl and k == Qt.Key_Q: self.commit(); self.prefix = 'Q'; return
         if ctrl and k == Qt.Key_W: self.commit(); self.prefix = 'W'; return
         if ctrl and k == Qt.Key_N: self.commit(); self.prefix = 'N'; return
+        if ctrl and k == Qt.Key_K: self.commit(); self.prefix = 'K'; return
+        if ctrl and k == Qt.Key_A: return self.run('selall')
         if alt and k == Qt.Key_W: return self.run('wo')
         if ctrl and k == Qt.Key_F3: return self.run('phr_reg')
         if alt and k == Qt.Key_I: return self.run('phr_run')
@@ -3327,7 +3371,7 @@ class Editor(QWidget):
         self.redraw()
     def run(self, act):
         if self.hfe and act not in HF_KEEP: self.hf_close()           # 편집창 밖의 일은 먼저 편집창을 닫고(글을 문서에 넣고) 한다
-        if act in ('para', 'font', 'cut', 'paste', 'delblock', 'repl', 'special', 'bread', 'phr_run', 'pic', 'pcap'): self.unpaginate()
+        if act in ('pfapply', 'cfapply', 'para', 'font', 'cut', 'paste', 'delblock', 'repl', 'special', 'bread', 'phr_run', 'pic', 'pcap'): self.unpaginate()
         if act == 'help': self.open_help()
         elif act == 'about': self.show_msg(ABOUT)
         elif act == 'open': self.open_dialog('open', '*.HWP')
@@ -3375,6 +3419,11 @@ class Editor(QWidget):
         elif act == 'font': self.open_dialog('font')
         elif act == 'para': self.open_dialog('para')
         elif act in ('cut', 'copy', 'paste', 'delblock'): self.block_op(act)
+        elif act == 'selall': self.sel_all()
+        elif act == 'pfcopy': self.pf_copy()
+        elif act == 'pfapply': self.pf_apply()
+        elif act == 'cfcopy': self.cf_copy()
+        elif act == 'cfapply': self.cf_apply()
         elif act == 'marks': self.marks = not self.marks; self.relayout_all(); self.scroll_to_cursor(); self.redraw()
         elif act == 'gomark':                                           # 조판 문자 찾기: 커서 다음의 표식(머릿말·꼬릿말·목차·표·그림)으로, 끝까지 없으면 처음부터
             self.commit(); self.anchor = None
