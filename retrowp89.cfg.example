@@ -15,3 +15,6 @@ scale = auto
 
 # 그림을 화면에 보이는 방식: gray (회색조, 기본) 또는 dither (2톤 점 찍기)
 # picture = gray
+
+# PDF 출력에 쓸 24핀 글꼴(hwpres/의 *.PFT): auto (HANGUL1.PFT가 있으면 사용, 기본), 1, 2 (HANGUL2.PFT), off (화면 글꼴을 확대)
+# pft = auto

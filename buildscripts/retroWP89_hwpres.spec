@@ -15,7 +15,7 @@ a = Analysis(
     pathex=['.'],
     binaries=[],
     datas=[('retrowp89.ico', '.'), ('hwpres', 'hwpres')],      # hwpres/ 아래 모든 파일 -> 묶음 안의 hwpres/
-    hiddenimports=['retrowp89_render', 'retrowp89_zen', 'retrowp89_line', 'retrowp89_help', 'PIL.Image', 'PIL.ImageDraw', 'PIL.ImageOps'],
+    hiddenimports=['retrowp89_render', 'retrowp89_zen', 'retrowp89_line', 'retrowp89_pft', 'retrowp89_help', 'PIL.Image', 'PIL.ImageDraw', 'PIL.ImageOps'],
     hookspath=[], hooksconfig={}, runtime_hooks=[],
     excludes=['tkinter', 'unittest', 'pydoc', 'PySide6.QtWebEngineCore', 'PySide6.QtWebEngineWidgets', 'PySide6.QtQml', 'PySide6.QtQuick',
               'PySide6.QtMultimedia', 'PySide6.QtNetwork', 'PySide6.Qt3DCore', 'PySide6.QtCharts', 'PySide6.QtSql', 'PySide6.QtSvg',

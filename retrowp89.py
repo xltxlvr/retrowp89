@@ -35,6 +35,7 @@ from PySide6.QtGui import QIcon
 import retrowp89_render as R
 import retrowp89_zen as Z
 import retrowp89_line as LN
+import retrowp89_pft as PFTF
 
 W, H, BG, FG = R.W, R.H, R.BG, R.FG
 TOP_Y = 18         # 본문 첫 줄 (눈금자 아래). 스크롤되면 줄이 16의 배수 위치에 놓인다(맨 윗줄은 눈금자에 2픽셀 가려짐)
@@ -483,6 +484,7 @@ PIC0 = 0xF880
 PIC_MAX = 1280                                     # 문서에 넣을 때 긴 쪽을 이만큼(점)까지 줄인다
 PIC_JPEG_Q = 75                                    # 문서에 넣는 JPEG 품질 (PNG 사진도 이 품질의 JPEG로 바꿔 넣는다)
 PIC_ROWS = 26                                      # 그림 박스(설명 포함) 한 개의 최대 행 수: 화면 한 쪽(27행 남짓)에 들어가게
+PFT_MODE = 'auto'                                   # PDF 출력에 24핀 글꼴(*.PFT)을 쓸지: auto(HANGUL1), 1, 2, off
 PIC_DITHER = False                                 # 화면에서 그림을 2톤 점 찍기로 보일지 (False면 회색조). 인쇄 미리보기와 인쇄 비트맵은 늘 점 찍기
 def pic_id(ch):
     s = str(ch); o = ord(s[0]) if s else 0
@@ -723,6 +725,61 @@ class Canvas:
         self.im.paste(FG, (x, y), self.minis[k])
 
 
+class PrintCanvas(Canvas):
+    """PDF용 쪽 그림: 화면 한 칸(8 x 16)을 24핀 글꼴 한 칸(14 x 24점)으로 그린다. 좌표와 돌려주는 폭은 화면 칸 단위 그대로,
+    그림은 가로 7/4배, 세로 3/2배 점으로 그려진다 (PDF에서 같은 쪽 크기로 맞춘다). PFT에 없는 글자는 화면 글꼴을 부드럽게 키워 쓴다."""
+    SX, SY = 7 / 4, 3 / 2
+    def __init__(self, fonts, hanja, pft, size):
+        super().__init__(fonts, hanja)
+        self.pft = pft; self.hm = {}; self.im = Image.new('RGB', (round(size[0] * self.SX), round(size[1] * self.SY)), BG)
+    def X(self, x): return round(x * self.SX)
+    def Y(self, y): return round(y * self.SY)
+    def rect(self, x0, y0, x1, y1, color):
+        if x1 > x0 and y1 > y0:
+            X0, Y0 = self.X(x0), self.Y(y0)
+            self.im.paste(color, (X0, Y0, max(X0 + 1, self.X(x1)), max(Y0 + 1, self.Y(y1))))
+    def put_pic(self, pic, bx, y, bw, bh):
+        im, dx, dy = pic_scaled(pic, round((bw - 2) * self.SX), round((bh - 2) * self.SY), True)
+        self.im.paste(pic_tint(im, FG, BG), (self.X(bx + 1) + dx, self.Y(y + 1) + dy))
+    def hmask(self, ch, fnt, w, bits, raw):
+        """글자 하나의 점 그림(가로 w*7/4, 세로 24)"""
+        key = (ch, fnt, w, bits) if raw else (ch, fnt)
+        if key in self.hm: return self.hm[key]
+        cw = w * 7 // 4; m = None; o = ord(ch)
+        special = raw or ch in (HONG, '×', '○', FNNO) or ch in MARK_IDX or ch in REV or LN.lidx(ch) is not None or PIC0 <= o < PIC0 + 128 or 0xFA00 <= o < 0xFE00
+        if self.pft and not special:
+            pm = self.pft.mask(ch, fnt & 15, fnt >> 4)
+            if pm is not None:
+                m = Image.new('L', (cw, 24), 0); m.paste(pm, ((cw - pm.width) // 2, 0))      # 24점 글자는 28점 칸 가운데에
+        if m is None:
+            if not bits: m = Image.new('L', (cw, 24), 0)
+            else:
+                src = self.mask(bits, w, 16)
+                m = src.resize((cw, 24), Image.NEAREST if LN.lidx(ch) is not None or raw else Image.BILINEAR)
+                if not (LN.lidx(ch) is not None or raw): m = m.point(lambda v: 255 if v > 150 else 0)
+        self.hm[key] = m; return m
+    def cell(self, x, y, ch, a=0, inv=False, dim=False, raw=None, fnt=0):
+        if not MARKS_ON and is_ctl(ch): return 0
+        bits, w = raw or self.glyph(ch, fnt)
+        sx = 2 if a & A_WIDE else 1; sy = 2 if a & A_TALL else 1
+        cw = w * sx; X, Y = self.X(x), self.Y(y); DW, DH = cw * 7 // 4, 24 * sy
+        inv = inv ^ bool(a & A_INV)
+        if inv: self.im.paste(FG, (X, Y, X + DW, Y + DH))
+        elif a & A_SHADE:
+            k = ('psh', DW, DH, (X + Y) & 1)
+            if k not in self.masks:
+                m = Image.new('L', (DW, DH)); m.putdata([255 if (i % DW + i // DW + k[3]) % 2 == 0 else 0 for i in range(DW * DH)]); self.masks[k] = m
+            self.im.paste(FG, (X, Y), self.masks[k])
+        m = self.hmask(ch, fnt, w, bits, raw)
+        if bits or self.pft:
+            if a & A_BOLD:
+                m2 = Image.new('L', (m.width + 1, m.height)); m2.paste(m, (0, 0)); sh = Image.new('L', (m.width + 1, m.height)); sh.paste(m, (1, 0)); m = ImageChops.lighter(m2, sh)
+            if sx > 1 or sy > 1: m = m.resize((m.width * sx, m.height * sy), Image.NEAREST)
+            self.im.paste(BG if inv else FG, (X, Y), m)
+        if a & A_UL: self.im.paste(BG if inv else FG, (X, Y + DH - 2, X + DW, Y + DH))
+        return cw
+
+
 # ---------- 테트리스 (한 메뉴의 TETRIS 자리. 원본 TETRIS.EXE가 없어서 같은 화면 틀로 새로 만든 것) ----------
 import random
 PIECES = {   # 각 블록의 칸 좌표 (행렬 크기 n, 칸 목록)
@@ -857,6 +914,7 @@ class Editor(QWidget):
         hp = os.path.join(hwpdir, 'HANJA.SFT')
         hanja = R.load_sft(hp)[0] if os.path.exists(hp) else None
         self.cv = Canvas(fonts, hanja)
+        self.pft = PFTF.find_pft(hwpdir, PFT_MODE)          # 24핀 프린터 글꼴: 있으면 PDF 출력에 쓴다 (없으면 화면 글꼴을 그대로 확대)
         self.paras = [Para()]; self.cur = (0, 0); self.want = 0
         self.hangul = False; self.ja = None; self.zen = None; self.kbd = None; self.rbuf = ''; self.insert = True; self.comp = None; self.cur_attr = 0; self.cur_font = 0
         self.top = 0; self.path = None; self.last_del = None; self.last_op = None; self._op_set = False; self.last_menu = 1      # F10은 마지막으로 열었던 메뉴에서 열린다 (처음에는 서류철)
@@ -2042,7 +2100,8 @@ class Editor(QWidget):
         self.pplaces = {}
         for n in (range(len(allp)) if sel is None else [n for n in sel if n < len(allp)]):
             pg = allp[n]; self.pplaces[n] = []
-            pcv = Canvas(self.cv.f, self.cv.hanja); pcv.im = Image.new('RGB', (640, hp + g['cap'] + bot), BG)
+            if self.pft: pcv = PrintCanvas(self.cv.f, self.cv.hanja, self.pft, (640, hp + g['cap'] + bot))
+            else: pcv = Canvas(self.cv.f, self.cv.hanja); pcv.im = Image.new('RGB', (640, hp + g['cap'] + bot), BG)
             def put(ps, lines, xtra, y, occ=None):
                 for pi, s_, e, x0, h, sp in lines:
                     x = x0 * 8
@@ -2061,7 +2120,8 @@ class Editor(QWidget):
                 info = self.picinfo.get(pi) if len(self.paras[pi]) == 1 else None
                 if info:
                     bw, bh = info['cols'] * 8, info['rows'] * 16; bx = info['x0'] * 8
-                    if PIC_DITHER: im, dx, dy = pic_scaled(info['pic'], bw - 2, bh - 2, True); pcv.im.paste(pic_tint(im, FG, BG), (bx + 1 + dx, y + 1 + dy))
+                    if PIC_DITHER and self.pft: pcv.put_pic(info['pic'], bx, y, bw, bh)
+                    elif PIC_DITHER: im, dx, dy = pic_scaled(info['pic'], bw - 2, bh - 2, True); pcv.im.paste(pic_tint(im, FG, BG), (bx + 1 + dx, y + 1 + dy))
                     else: self.pplaces[n].append((info['pic'], bx + 1, y + 1, bw - 2, bh - 2))      # 회색조 그림은 PDF에 따로 얹는다 (쪽 비트맵에는 빈 칸)
                     for xx0, yy0, xx1, yy1 in ((bx, y, bx + bw, y + 1), (bx, y + bh - 1, bx + bw, y + bh), (bx, y, bx + 1, y + bh), (bx + bw - 1, y, bx + bw, y + bh)): pcv.rect(xx0, yy0, xx1, yy1, FG)
                     cps, cl, cx = info['cap']; put(cps, cl, cx, y + bh)
@@ -3333,7 +3393,7 @@ def read_cfg():
             m = re.match(r'([A-Za-z_]+)\s*[=:]\s*(.*)$', ln)
             if not m: warn.append('%s %d째 줄을 알 수 없습니다: %s' % (CFG_NAME, n, ln)); continue
             k, v = m.group(1).lower(), m.group(2).strip().strip('"\'')
-            if k not in ('scale', 'file', 'dir', 'res', 'picture'): warn.append('%s %d째 줄: 모르는 이름 "%s" (scale, file, dir, res, picture 만 씁니다)' % (CFG_NAME, n, k)); continue
+            if k not in ('scale', 'file', 'dir', 'res', 'picture', 'pft'): warn.append('%s %d째 줄: 모르는 이름 "%s" (scale, file, dir, res, picture, pft 만 씁니다)' % (CFG_NAME, n, k)); continue
             if v: vals[k] = v
         return vals, d, warn
     return {}, None, []
@@ -3345,10 +3405,11 @@ def auto_scale():
     return k
 
 if __name__ == '__main__':
-    ap = argparse.ArgumentParser(epilog='같은 폴더의 %s 에 scale, file, dir, res, picture 를 적어 둘 수도 있다 (명령줄이 우선).' % CFG_NAME)
+    ap = argparse.ArgumentParser(epilog='같은 폴더의 %s 에 scale, file, dir, res, picture, pft 를 적어 둘 수도 있다 (명령줄이 우선).' % CFG_NAME)
     ap.add_argument('--res', help='글꼴 등 자원 폴더 (기본: retrowp89.py가 있는 폴더의 hwpres/, 묶은 실행 파일은 그 옆의 hwpres/)')
     ap.add_argument('--dir', help='문서를 읽고 쓰는 폴더 (기본: 실행한 폴더)')
     ap.add_argument('--file', help='처음에 열 문서 (--dir가 있으면 그 폴더 기준)'); ap.add_argument('--scale', help='화면 배율: 1, 2, 3, 4 또는 auto (화면에 들어가는 가장 큰 배율). 기본 2')
+    ap.add_argument('--pft', choices=['auto', '1', '2', 'off'], help='PDF 출력에 쓸 24핀 글꼴(PFT): auto(HANGUL1.PFT가 있으면 사용, 기본), 1, 2(HANGUL2.PFT), off(화면 글꼴을 확대)')
     ap.add_argument('--picture', choices=['gray', 'dither'], help='화면에서 그림을 보이는 방식: gray 회색조(기본), dither 2톤 점 찍기')
     ap.add_argument('--version', action='version', version='retroWP89 ' + VERSION)
     a = ap.parse_args()
@@ -3366,6 +3427,8 @@ if __name__ == '__main__':
     elif 'file' in cfg: a.file = cfg['file'] if os.path.isabs(cfg['file']) else os.path.join(dir_cfg or cfgdir or '', cfg['file'])
     scale = a.scale if a.scale is not None else cfg.get('scale', '2')
     PIC_DITHER = (a.picture or cfg.get('picture', 'gray')).lower() == 'dither'
+    PFT_MODE = (a.pft or cfg.get('pft', 'auto')).lower()
+    if PFT_MODE not in ('auto', '1', '2', 'off'): warns.append('pft 는 auto, 1, 2, off 여야 합니다 (받은 값: %s). auto를 씁니다.' % PFT_MODE); PFT_MODE = 'auto'
     here = os.path.dirname(os.path.abspath(__file__))
     cand = [a.res] if a.res else []
     if getattr(sys, 'frozen', False):                  # PyInstaller로 묶은 실행 파일: 실행 파일 옆(macOS는 .app 옆)과 현재 폴더의 hwpres/ 도 본다
