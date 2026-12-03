@@ -8,6 +8,7 @@ HWP 폴더에는 HANGUL.SFT, ASCII.SFT, (HANJA.SFT)와 문서 파일이 있어�
 import argparse, os, time
 from PIL import Image
 import retrowp89_line as LN
+from retrowp89_kbd import EXT_LATIN
 
 # ---------- 글꼴 읽기 (HWP Font Editor v1.0 형식) ----------
 def load_sft(path):
@@ -21,6 +22,11 @@ def load_sft(path):
 
 # ---------- 조합형 2바이트 코드 ----------
 MID_OLD = [8, 9, 16, 17, 24, 25, 30, 31]
+# 옛 자모 -> 유니코드 한글 자모(1100~11FF) 번호.  초성: 글리프 번호 19~30 (모양을 보고 맞춘 것), 중성: 옛 중성 글리프 21~28 (21 ㅛㅑ, 22 ㅛㅒ, 23 ㅛㅣ, 24 ㅠㅕ, 25 ㅠㅖ, 26 ㅠㅣ, 27 ㆍ, 28 ㆎ)
+OLD_CHO_U = {19: 0x112B, 20: 0x111E, 21: 0x112D, 22: 0x1120, 23: 0x112F, 24: 0x1132, 25: 0x1121, 26: 0x1140, 27: 0x114C, 28: 0x1127, 29: 0x1136, 30: 0x1159}
+OLD_JUNG_U = {21: 0x1184, 22: 0x1185, 23: 0x1188, 24: 0x1191, 25: 0x1192, 26: 0x1194, 27: 0x119E, 28: 0x11A1}
+OLD_CHO_C = {u: c for c, u in OLD_CHO_U.items()}
+OLD_JUNG_V = {u: v for v, u in OLD_JUNG_U.items()}
 MID_CODE = [3,4,5,6,7,10,11,12,13,14,15,18,19,20,21,22,23,26,27,28,29]  # 현대 중성 21자
 VN = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ'
 # 초성 벌: 중성 그룹(0~4) (+5 받침 있음)   [Hanterm 10/4/4 규칙을 따름]
@@ -56,7 +62,7 @@ class Fonts:
     def syllable(self, code, font=0):
         """조합형 코드 -> 16x16 비트맵(256비트 정수). 조합 불가면 None.  font: 0 명조, 1 고딕, 2 샘물"""
         i, m, f = (code >> 10) & 31, (code >> 5) & 31, code & 31
-        if not (2 <= i <= 20): return None
+        if not (2 <= i <= 31): return None                  # 21~31: 옛 초성 11자 (ㅸ ㅂㄱ ㅅㄱ ㅂㄷ ㅅㄷ ㅅㅂ ㅂㅅ ㅿ ㆁ ㅂㅈ ㅅㅈ)
         if m in MID_CODE: v = MID_CODE.index(m)
         elif m in MID_OLD: v = 21 + MID_OLD.index(m)
         else: return None
@@ -65,7 +71,7 @@ class Fonts:
         elif 19 <= f <= 29: fi = f - 2
         else: return None
         c = i - 2
-        vch = VN[v] if v < 21 else 'ㅣ' if code & 0x3E0 == 31 << 5 else 'ㅡ'          # 아래아(ㆍ)는 ㅗㅛㅡ 계열, 아래아+ㅣ(ㆎ, 중성 31)는 ㅣ 계열로 처리 (추정)
+        vch = VN[v] if v < 21 else 'ㅛ' if m in (8, 9, 16) else 'ㅠ' if m in (17, 24, 25) else 'ㅣ' if m == 31 else 'ㅡ'      # 옛 중성: ㅛㅑ ㅛㅒ ㅛㅣ는 ㅛ 계열, ㅠㅕ ㅠㅖ ㅠㅣ는 ㅠ 계열, 아래아(ㆍ)는 ㅡ 계열, 아래아+ㅣ(ㆎ)는 ㅣ 계열 (추정)
         hasf = 1 if fi else 0
         g0 = GRP[vch]
         ni, bi, bm, bf = self.HAN_FONTS[font]
@@ -85,6 +91,9 @@ class Fonts:
         """낱자모(ㄱ, ㅏ 등) 글리프"""
         ni, bi, bm, bf = self.HAN_FONTS[font]
         if ch in 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ': return self.han[bi + 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'.index(ch)]
+        o = ord(ch)
+        if o in OLD_CHO_C: return self.han[bi + OLD_CHO_C[o]]            # 낱 옛 초성 (U+1100 자모 블록의 글자)
+        if o in OLD_JUNG_V: return self.han[bm + (29 if font == 0 else 0) + OLD_JUNG_V[o]]
         if ch == 'ㆍ': return self.han[bm + (29 if font == 0 else 0) + 27]      # 낱 아래아 (옛 중성 30 = 번호 27)
         if ch == 'ㆎ': return self.han[bm + (29 if font == 0 else 0) + 28]      # 낱 아래아+ㅣ (옛 중성 31 = 번호 28)
         if ch in VN: return self.han[bm + (29 if font == 0 else 0) + VN.index(ch)]
@@ -102,7 +111,7 @@ class Fonts:
         return self.jp[(170 if font else 0) + i]       # 명조 = 첫 벌, 그 밖 = 둘째 벌 (둘째 벌의 글꼴 이름은 미확인)
     def ascii(self, ch, eset=0):
         o = ord(ch)
-        if eset == 0 and 0x20 <= o <= 0x7E: return self.asc[77 + o]          # 영문 명조(굵은 글꼴, 기본): ASCII.SFT 77+코드
+        if eset == 0 and 0x20 <= o <= 0xB2: return self.asc[77 + o]      # 0x7F~0xB2: 영문 확장 글자 (¡ À Ä ... §)          # 영문 명조(굵은 글꼴, 기본): ASCII.SFT 77+코드
         if 1 <= eset <= 4 and 0x20 <= o <= 0xB2: return self.asc[self.ascii_base + 147*eset + o]
         return self.asc[self.ascii_base + o]
 
@@ -121,6 +130,7 @@ def v120_char(c):
     """V1.20 글자 코드(2바이트) -> 조합형 코드(int) 또는 문자 (알 수 없는 제어 코드는 None)"""
     if c >= 0x8000: return c
     if 0x20 <= c <= 0x7E: return chr(c)
+    if 0x7F <= c <= 0xB2: return EXT_LATIN[c - 0x7F]                      # 영문 확장 글자 (스페인·프랑스·독일 자판 따위)
     if 23 <= c <= 25: return chr(0xF370 + c - 23)                      # 목차·표·그림 표식 (조판 > 특수 문자): 코드 23~25, 글리프도 ASCII.SFT 23~25번
     if c in LINE_CODE: return LN.lchar(0, LINE_CODE[c])
     if 0x100 <= c < 0x100 + 760: return chr(0xF400 + c - 0x100)        # 반각 특수 글자(SPECIAL2): 0x100 + 글리프 번호 (“ ” 등)

@@ -36,6 +36,9 @@ import retrowp89_render as R
 import retrowp89_zen as Z
 import retrowp89_line as LN
 import retrowp89_pft as PFTF
+import retrowp89_kbd as K
+EXT_U2C = {c: 127 + i for i, c in enumerate(K.EXT_LATIN)}     # 영문 확장 글자 -> 글자 코드 (반각, ASCII.SFT 글리프)
+def islat(ch): return ord(ch) < 0x80 or ch in EXT_U2C           # 영문 낱말을 이루는 글자
 
 W, H, BG, FG = R.W, R.H, R.BG, R.FG
 TOP_Y = 18         # 본문 첫 줄 (눈금자 아래). 스크롤되면 줄이 16의 배수 위치에 놓인다(맨 윗줄은 눈금자에 2픽셀 가려짐)
@@ -131,11 +134,18 @@ def calc_eval(s):
     return str(v) if isinstance(v, int) else ('%.10g' % v)
 JA_POP = [('Hiragana', ''), ('Katakana', '')]      # 원본에는 한글 자판으로 쓰는 '일어 히라가나/카타카나'도 있으나 생략
 CHARS_ITEMS = ['한글', '영문', '일어', '전각문자', '반각문자']
+HKB = ['2벌식', '3벌식', '고어', '3벌식 #2', '로마자']          # [문자]-[한글]에 있는 자판 (원본 화면). 쓸 수 있는 것만 진하게 (나머지는 흐리게)
+HKB_ON = (0, 1, 2)                                              # 고어는 자판배열 화면만 볼 수 있고 글자는 아직 칠 수 없다
+EKB = ['미국', '드보락', '프랑스', '독일', '영국', '덴마크', '스웨덴', '이탈리아', '스페인', '노르웨이', '덴마크2', '스페인2', '라틴']
+EKB_ON = (0, 1, 2, 3, 8)
+HKB_POP = [('한글 ' + n, '') for n in HKB]
+EKB_POP = [('영문 ' + n, '') for n in EKB]
+EN_TABS = {1: K.DV_TAB, 2: K.FR_TAB, 3: K.DE_TAB, 8: K.ES_TAB}      # 영문 자판 번호 -> 글쇠 표
 TOC_ITEMS = [('목   차', 248), ('표  목차', 248), ('그림 목차', 240)]      # (글자, x) 원본 화면 대조
 ZEN_POP = [('전각 ' + n, '') for n in Z.ZEN_NAMES]
 HALF_POP = [('반각 ' + n, '') for n in Z.HALF_NAMES]
 ALL_TAB = {**{'전각 ' + k: v for k, v in Z.ZEN_TAB.items()}, **{'반각 ' + k: v for k, v in Z.HALF_TAB.items()}}
-KBD_TAB = {**ALL_TAB, '영문 미국': Z.US_TAB, '한글 2벌식': Z.KO_TAB}      # [자판배열] 화면에 그릴 수 있는 자판      # 자판 이름 -> 글쇠별 (Shift, 보통)
+KBD_TAB = {**ALL_TAB, '영문 미국': Z.US_TAB, '한글 2벌식': Z.KO_TAB, '한글 3벌식': K.S3_TAB, '한글 고어': K.GO_TAB, '영문 드보락': K.DV_TAB, '영문 프랑스': K.FR_TAB, '영문 독일': K.DE_TAB, '영문 스페인': K.ES_TAB}      # [자판배열] 화면에 그릴 수 있는 자판      # 자판 이름 -> 글쇠별 (Shift, 보통)
 SHIFT_OF = dict(zip('~!@#$%^&*()_+{}|:"<>?', '`1234567890-=[]\\;\'' + ',./'))
 PRINT_ITEMS = ['인쇄 시작', '인쇄 매수', '인쇄 범위', '번호 매김', '여백 주기', '용지 설정', '연결 인쇄', '인쇄 옵션', '출력 방향']
 OUT_POP = [('화면', ''), ('PDF 파일', '')]
@@ -214,7 +224,9 @@ J_OF = {JONG_L[i]: i for i in range(1, 28) if JONG_L[i] in C_OF}
 COMP_J = {(1,19):3,(4,22):5,(4,27):6,(8,1):9,(8,16):10,(8,17):11,(8,19):12,(8,25):13,(8,26):14,(8,27):15,(17,19):18}
 SPLIT_J = {v: k for k, v in COMP_J.items()}
 COMP_V = {(21,20):22, (8,0):9,(8,1):10,(8,20):11,(13,4):14,(13,5):15,(13,20):16,(18,20):19}
-SPLIT_V = {v: k for k, v in COMP_V.items()}
+COMP_V_GO = {**COMP_V, (12,2):23,(12,3):24,(12,20):25,(17,6):26,(17,7):27,(17,20):28}      # 한글 고어: ㅛ+ㅑ ㅛ+ㅒ ㅛ+ㅣ ㅠ+ㅕ ㅠ+ㅖ ㅠ+ㅣ (옛 중성 6자)
+SPLIT_V = {v: k for k, v in COMP_V_GO.items()}
+OLDM = {21: 30, 22: 31, 23: 8, 24: 9, 25: 16, 26: 17, 27: 24, 28: 25}      # 중성 번호 21~28 -> 옛 중성 조합형 코드
 KEY2 = dict(zip('QWERTYUIOPASDFGHJKLZXCVBNM', 'ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔㅁㄴㅇㄹㅎㅗㅓㅏㅣㅋㅌㅊㅍㅠㅜㅡ'))   # 물리 키 기준(Caps Lock 무관)
 KEY2_SHIFT = {'Q':'ㅃ','W':'ㅉ','E':'ㄸ','R':'ㄲ','T':'ㅆ','O':'ㅒ','P':'ㅖ','K':'ㆍ'}
 
@@ -244,12 +256,15 @@ def code_to_char(code):
     if u: return u
     return chr(OLD_BASE + (code & 0x7FFF))
 def old_nfd(ch):
-    """아래아(ㆍ)와 아래아+ㅣ(ㆎ)가 낀 옛한글 글자 -> 자모 NFD (초성 + 중성 U+119E/U+11A1 + 종성). 그 밖의 옛한글은 None"""
+    """옛한글 글자(아래아, 옛 초성·중성이 낀 글자) -> 한글 자모(U+1100~11FF) NFD: 초성 + 중성 + 종성. 풀 수 없으면 None"""
     if ch not in REV: return None
     code = REV[ch]; i, m, f = (code >> 10) & 31, (code >> 5) & 31, code & 31
-    if not (2 <= i <= 20 and m in (30, 31) and (f == 1 or 2 <= f <= 17 or 19 <= f <= 29)): return None
+    if not (2 <= i <= 31 and (f == 1 or 2 <= f <= 17 or 19 <= f <= 29)): return None
+    if m in R.MID_CODE: j = chr(0x1161 + R.MID_CODE.index(m))
+    elif m in R.MID_OLD: j = chr(R.OLD_JUNG_U[21 + R.MID_OLD.index(m)])
+    else: return None
     fi = 0 if f == 1 else (f - 1 if f <= 17 else f - 2)
-    return chr(0x1100 + i - 2) + chr(0x119E if m == 30 else 0x11A1) + (chr(0x11A7 + fi) if fi else '')
+    return (chr(0x1100 + i - 2) if i <= 20 else chr(R.OLD_CHO_U[i - 2])) + j + (chr(0x11A7 + fi) if fi else '')
 
 HONG = code_to_char(0x8000 | (20 << 10) | (30 << 5) | 5)      # 'ㅎ + 아래아 + ㄴ' (아래아 흔)
 HONG_BITS = 0x3c000000ff003c00660066003c00000018000000600060007f000000000      # 16x16 (원본 화면의 첫 메뉴 제목에서 옮긴 것)
@@ -321,13 +336,19 @@ def font_idx(names): return (KNAMES.index(names['K']) if names['K'] in KNAMES el
 #   그다음 문단마다 한 줄: {"fmt": {기본값과 다른 문단 모양만}, "runs": [["글", 속성, 글꼴], ...]}   (속성·글꼴이 같은 글자끼리 묶음)
 EXT = '.r89wp'
 R89_VERSION = 2                                    # 문서 파일(.r89wp)의 형식 번호 (프로그램 버전과는 별개)
-VERSION = '1.0.1'
+VERSION = '1.0.2'
 import re
 MD_ESC = re.compile(r'([\\`*_<&])')
 import unicodedata, urllib.parse
 MD_COMPAT = re.compile('[\u2e80-\u2fdf\uf900-\ufaff\ufe10-\ufe1f\ufe30-\ufe6f\U0002f800-\U0002fa1f'
                        '\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff5e\uffe0-\uffe6]')      # 부수, 호환 한자, 세로쓰기 문장부호, 호환 형태, 전각 문장부호
 MD_SP2 = {0xF402: '\u201c', 0xF403: '\u201d', 0xF407: '\u2018', 0xF408: '\u2019', 0xF43B: '\u300c', 0xF43D: '\u300d', 0xF45B: '\u300e', 0xF45D: '\u300f'}   # SPECIAL2.SFT 반각 글자 가운데 문장부호 (번호 2, 3, 59, 61, 91, 93)
+PUL_MAP = {}      # 반각 '풀어쓰기' 글자(SPECIAL2 번호 476~565) -> 같은 글쇠 자리의 2벌식 한글 자모 (md/txt로 내보낼 때)
+for _k, _t in Z.HALF_TAB['풀어쓰기'].items():
+    if _k.upper() in KEY2:
+        for _g, _j in zip(_t, (KEY2_SHIFT.get(_k.upper(), KEY2[_k.upper()]), KEY2[_k.upper()])):
+            if _g is not None: PUL_MAP[0xF400 + _g] = _j
+MD_SP2.update(PUL_MAP)
 def md_norm(s):
     """호환 한자와 호환 문장부호(세로쓰기 형태, 작은 형태, 부수, 전각 문장부호 ！？（） 등)를 보통 글자로 바꾸고,
     특수 문자표의 반각 따옴표와 낫표(사설 영역 글자)는 같은 모양의 유니코드 글자로 바꾼다. 전각 영문과 숫자, 동그라미 숫자 등은 그대로 둔다."""
@@ -338,7 +359,7 @@ def md_text(s):
     return re.sub(r'^(\s*)([#>+\-]|\d+\.)', lambda m: m.group(1) + '\\' + m.group(2), s)     # 줄머리의 # > - + 1. 은 마크다운 기호로 읽히지 않게
 def md_style(ch):
     """글자 하나의 마크다운 대응 속성: (굵게, 밑줄, 영문 벌 1 윗첨자/2 아래첨자/3 이탤릭)"""
-    es = (fo(ch) >> 4) if ord(str(ch)[0]) < 0x80 else 0
+    es = (fo(ch) >> 4) if islat(str(ch)[0]) else 0
     return (bool(at(ch) & A_BOLD), bool(at(ch) & A_UL), es if es in (1, 2, 3) else 0)
 def md_par(par, fn=None):
     """fn: 각주 표식 글자 -> 각주 이름(1, 2, ...). 있으면 그 자리에 [^이름]을 넣는다"""
@@ -596,7 +617,7 @@ def is_ctl(ch):
     if ch == PGNO or ch not in MARK_IDX: return False
     k = hf_kind(ch)
     return False if (k and k[0] == 'N') else (HIDE_TOC_MARKS or k is not None)      # 각주 표식 '주)'는 표식 보이기와 상관없이 늘 보인다      # 조판 문자 (편집창 안의 쪽 번호 표식은 글의 일부라 해당 없음)
-def cwidth(ch): return 0 if (not MARKS_ON and is_ctl(ch)) else FN_W if 0xF700 <= ord(ch) < 0xF800 else 1 if ord(ch) < 0x80 or ch == FNNO or PIC0 <= ord(ch) < PIC0 + 128 or ch in HALF or ch in MARK_IDX or hidx(ch) is not None or LN.lidx(ch) is not None or 0xFA00 <= ord(ch) < 0xFE00 else 2
+def cwidth(ch): return 0 if (not MARKS_ON and is_ctl(ch)) else FN_W if 0xF700 <= ord(ch) < 0xF800 else 1 if ord(ch) < 0x80 or ch in EXT_U2C or ch == FNNO or PIC0 <= ord(ch) < PIC0 + 128 or ch in HALF or ch in MARK_IDX or hidx(ch) is not None or LN.lidx(ch) is not None or 0xFA00 <= ord(ch) < 0xFE00 else 2
 def cw_of(ch): return cwidth(ch) * (2 if at(ch) & A_WIDE else 1)
 
 ALIGN_MODE = {'보통': ('mix', False), '왼쪽': ('word', False), '오른쪽': ('word', False), '가운데': ('word', False),
@@ -613,9 +634,9 @@ def split_units(par, mode):
             while j < n and par[j] == ' ': j += 1
             units.append((i, j, True))
         elif mode == 'char': j = i + 1
-        elif mode == 'word' or ord(ch) < 0x80:
+        elif mode == 'word' or islat(ch):
             j = i
-            while j < n and par[j] != ' ' and (mode == 'word' or ord(par[j]) < 0x80): j += 1
+            while j < n and par[j] != ' ' and (mode == 'word' or islat(par[j])): j += 1
         else: j = i + 1
         if units and not units[-1][2] and units[-1][1] == i and ch in CLOSE_P and mode != 'word' and ch != ' ':
             units[-1] = (units[-1][0], j, False)               # 닫는 문장부호는 앞 글자에 붙여 줄 머리에 오지 않게 함
@@ -691,6 +712,7 @@ class Canvas:
         fk, fe = fnt & 15, fnt >> 4
         f, o = self.f, ord(ch)
         if o < 0x80: r = (f.ascii(ch, fe) if o >= 0x20 else 0, 8)
+        elif ch in EXT_U2C: r = (f.ascii(chr(EXT_U2C[ch]), fe), 8)
         elif ch == FNNO: r = (f.ascii('?', 0), 8)
         elif ch in HALF: r = (f.special(ch), 8)
         elif ch in MARK_IDX: r = (f.asc[MARK_IDX[ch]], 8)
@@ -703,7 +725,7 @@ class Canvas:
         elif ch == '○': r = (O_GLYPH, 8)
         elif 0xAC00 <= o <= 0xD7A3: r = (f.syllable(u2code(ch), fk) or 0, 16)
         elif ch in REV: r = (f.syllable(REV[ch], fk) or 0, 16)
-        elif 0x3131 <= o <= 0x3163 or o in (0x318D, 0x318E):
+        elif 0x3131 <= o <= 0x3163 or o in (0x318D, 0x318E) or o in R.OLD_CHO_C or o in R.OLD_JUNG_V:
             r = (f.jamo(ch, fk), 16)
         elif 0x3041 <= o <= 0x3093 or 0x30A1 <= o <= 0x30F6: r = (f.kana(ch, fk), 16)
         else:
@@ -958,6 +980,7 @@ class Editor(QWidget):
         self.cv = Canvas(fonts, hanja)
         self.pfts = {}                                       # 24핀 프린터 글꼴 (HANGUL1/2 따로): 있으면 PDF 출력에 쓴다. 인쇄 > 인쇄옵션 > 자형 대치에서 고른다
         self.paras = [Para()]; self.cur = (0, 0); self.want = 0
+        self.hkb = 0; self.ekb = 0; self.go_warned = False            # 한글 자판(HKB 번호), 영문 자판(EKB 번호)
         self.hangul = False; self.ja = None; self.zen = None; self.kbd = None; self.rbuf = ''; self.insert = True; self.comp = None; self.cur_attr = 0; self.cur_font = 0
         self.top = 0; self.path = None; self.last_del = None; self.last_op = None; self._op_set = False; self.last_menu = 1      # F10은 마지막으로 열었던 메뉴에서 열린다 (처음에는 서류철)
         self.menu = None; self.msg = None; self.help = None; self.help_top = 0
@@ -1115,7 +1138,7 @@ class Editor(QWidget):
             try: write_md(os.path.splitext(path)[0] + '.md', self.clean_paras(), self.remarks, self.hf); self.md_ok = True      # 저장할 때마다 같은 이름의 .md도 함께 만든다
             except OSError: self.md_ok = False
             self.clean_sig = self.doc_sig(); return
-        txt = '\n'.join(''.join('' if (c in MARK_IDX or pic_id(c) is not None) else (old_nfd(c) or '?') if c in REV else str(c) for c in p) for p in self.clean_paras())
+        txt = '\n'.join(''.join('' if (c in MARK_IDX or pic_id(c) is not None) else (old_nfd(c) or '?') if c in REV else str(c).translate(PUL_MAP) for c in p) for p in self.clean_paras())
         open(path, 'w', encoding='utf-8').write(txt); self.path = path; self.dir = os.path.dirname(os.path.abspath(path)); self.clean_sig = self.doc_sig()
 
     # ----- 배치 -----
@@ -1648,7 +1671,7 @@ class Editor(QWidget):
         elif self.drw is not None:
             cv.text(8, y + zy, '[그리기 : @D ESC'); cv.text(136, y + zy, ']')
         else:
-            cv.text(8, y + zy, '[' + (((self.rbuf.upper() + '_').ljust(2) + ' : ' + ('Hiragana' if self.ja == 'hira' else 'Katakana')) if self.ja else self.zen if self.zen else '한글 2벌식' if self.hangul else '영문 미국')); cv.text(136, y + zy, ']')
+            cv.text(8, y + zy, '[' + (((self.rbuf.upper() + '_').ljust(2) + ' : ' + ('Hiragana' if self.ja == 'hira' else 'Katakana')) if self.ja else self.zen if self.zen else self.kb_label())); cv.text(136, y + zy, ']')
         if self.lines:
             li = self.cur_line(self.cur_idx()); col = self.col_of(li, self.cur_idx()[1]) + 1
         else: col = 1
@@ -1737,10 +1760,11 @@ class Editor(QWidget):
         """작은 선택 상자 (글꼴 목록, 정렬방식, 출력 방향 등)"""
         cv = self.cv; x0, x1, top = pop['x0'], pop['x1'], pop['top']; n = len(pop['items'])
         cv.frame(x0, top, x1, top + 16*n + 3)
+        off = pop.get('off') or ()
         for i, (lab, key) in enumerate(pop['items']):
             y = top + 2 + 16*i; sel = hl and (i == pop['sel'])
             if sel: cv.rect(x0+2, y, x1-1, y+16, FG)
-            cv.text(x0 + 8, y, lab, inv=sel)
+            cv.text(x0 + 8, y, lab, inv=sel, dim=i in off)
             if key: cv.text(x1 - 14, y, key, inv=sel)
             if pop.get('vals'):
                 vx = pop['vx'][i] if isinstance(pop['vx'], list) else pop['vx']
@@ -1903,9 +1927,10 @@ class Editor(QWidget):
         if g is None:                      # 자판에 빈 칸이면 보통 글자 그대로 (전각 상태에서는 전각 모양으로)
             self.put(zchar(ord(t[0]) - 0x20) if full else t[0]); return True
         self.put(g if isinstance(g, str) else zchar(g) if full else hchar(g)); return True
+    def kb_label(self): return '한글 ' + HKB[self.hkb] if self.hangul else '영문 ' + EKB[self.ekb]
     def draw_kbd(self):
         """[한]-[자판배열]: 지금 자판의 글쇠 배치 (칸마다 윗줄 = Shift, 아랫줄 = 보통 글자)"""
-        cv = self.cv; tab = KBD_TAB[self.kbd]; f = cv.f; full = self.kbd.startswith('전각'); ko = self.kbd == '한글 2벌식'
+        cv = self.cv; tab = KBD_TAB[self.kbd]; f = cv.f; full = self.kbd.startswith('전각'); ko = self.kbd in ('한글 2벌식', '한글 3벌식', '한글 고어')
         cv.frame(64, 82, 557, 282)
         title = self.kbd + ' 자판'; w = cv.strw(title); x0 = 304 - ((w + 16) // 2 // 8) * 8      # 제목 상자는 8픽셀 칸 단위로 맞춘다
         for yy in range(93, 109):
@@ -1919,7 +1944,7 @@ class Editor(QWidget):
                 cv.cell(x + 19, y + 3, '', 0, False, False, (f.ascii(key, 1), 8))
                 for g, oy in zip(tab[key], (3, 19)):
                     if g is None: continue
-                    if isinstance(g, str): raw = (f.ascii(g, 0), 8)
+                    if isinstance(g, str): raw = (f.ascii(chr(EXT_U2C.get(g, ord(g))), 0), 8)
                     elif isinstance(g, tuple): raw = (f.sp2[g[1]], 8) if g[0] == 'h' else (f.sp1[g[1]], 16)
                     else: raw = (f.sp1[g], 16) if full else (f.han[g], 16) if ko else (f.sp2[g], 8)
                     cv.cell(x + 3, y + oy, '', 0, False, False, raw)
@@ -2022,10 +2047,11 @@ class Editor(QWidget):
         self.rbuf = ''
     def comp_char(self):
         cho, jung, jong = self.comp
-        if cho is not None and jung in (21, 22):      # 아래아(ㆍ)나 아래아+ㅣ(ㆎ)가 낀 글자는 옛한글 코드로
-            return code_to_char(0x8000 | ((cho+2) << 10) | ((ARAEA if jung == 21 else ARAEA + 1) << 5) | (1 if jong == 0 else (jong + 1 if jong <= 16 else jong + 2)))
+        if cho is not None and jung is not None and (jung >= 21 or cho >= 19):      # 아래아, 옛 중성, 옛 초성이 낀 글자는 옛한글 코드로
+            return code_to_char(0x8000 | ((cho+2) << 10) | ((OLDM[jung] if jung >= 21 else R.MID_CODE[jung]) << 5) | (1 if jong == 0 else (jong + 1 if jong <= 16 else jong + 2)))
         if cho is not None and jung is not None: return make_syl(cho, jung, jong)
-        return CHO_L[cho] if cho is not None else ('ㆍ' if jung == 21 else 'ㆎ' if jung == 22 else JUNG_L[jung])
+        if cho is not None: return chr(R.OLD_CHO_U[cho]) if cho >= 19 else CHO_L[cho]
+        return 'ㆍ' if jung == 21 else 'ㆎ' if jung == 22 else chr(R.OLD_JUNG_U[jung - 2]) if jung > 22 else JUNG_L[jung]
     def comp_start(self, cho, jung): self.comp = [cho, jung, 0]; self.put(self.comp_char())
     def comp_update(self): self._op_set = True; p, c = self.cur; self.paras[p][c-1] = ac(self.comp_char(), at(self.paras[p][c-1]), fo(self.paras[p][c-1]))
     def hangul_key(self, j):
@@ -2043,7 +2069,7 @@ class Editor(QWidget):
         v = V_OF[j]
         if cho is None or jong == 0:
             if jung is None: self.comp[1] = v; return self.comp_update()
-            n = COMP_V.get((jung, v))
+            n = (COMP_V_GO if self.hkb == 2 else COMP_V).get((jung, v))
             if n: self.comp[1] = n; return self.comp_update()
             self.commit(); return self.comp_start(None, v)
         first, second = SPLIT_J[jong] if jong in SPLIT_J else (0, jong)
@@ -2558,17 +2584,25 @@ class Editor(QWidget):
                 try: self.write(name); self.quit_after and self.finish(); self.show_msg(['저장했습니다' + ('' if name.lower().endswith(EXT) else ' (글자만 UTF-8 텍스트)'), os.path.basename(name)] + ([os.path.splitext(os.path.basename(name))[0] + '.md 도 만들었습니다'] if name.lower().endswith(EXT) and self.md_ok else []))
                 except OSError as e: self.quit_after = False; self.show_msg(['저장할 수 없습니다', str(e)[:40]])
             else: self.quit_after = False
-    def open_pop(self, items, top, x0, x1, cb, cur=None, vals=None, vx=400, keep=False):
+    def open_pop(self, items, top, x0, x1, cb, cur=None, vals=None, vx=400, keep=False, on=None):
         """vals: 항목마다 오른쪽에 보일 값을 돌려주는 함수, keep: 고르고 나서도 상자가 남는 설정 상자"""
         d = self.dialog
         sel = next((i for i, (lab, _) in enumerate(items) if lab == cur), 0) if cur is not None else 0   # 인쇄 방향 상자만 현재 값에서 시작, 나머지는 첫 항목
-        d['pop'] = {'items': items, 'top': top, 'x0': x0, 'x1': x1, 'sel': sel, 'cb': cb, 'vals': vals, 'vx': vx, 'keep': keep}
+        d['pop'] = {'items': items, 'top': top, 'x0': x0, 'x1': x1, 'sel': sel, 'cb': cb, 'vals': vals, 'vx': vx, 'keep': keep,
+                    'off': None if on is None else tuple(i for i in range(len(items)) if i not in on)}      # on: 고를 수 있는 항목 (나머지는 흐리게)
     def pop_key(self, ev, k):
-        d = self.dialog; pop = d['pop']; n = len(pop['items'])
+        d = self.dialog; pop = d['pop']; n = len(pop['items']); off = pop.get('off') or ()
+        def step(dd):
+            i = pop['sel']
+            for _ in range(n):
+                i = (i + dd) % n
+                if i not in off: return i
+            return pop['sel']
         if k == Qt.Key_Escape: d['pop'] = pop.get('under')
-        elif k == Qt.Key_Up: pop['sel'] = (pop['sel'] - 1) % n
-        elif k == Qt.Key_Down: pop['sel'] = (pop['sel'] + 1) % n
+        elif k == Qt.Key_Up: pop['sel'] = step(-1)
+        elif k == Qt.Key_Down: pop['sel'] = step(1)
         elif k in (Qt.Key_Return, Qt.Key_Enter):
+            if pop['sel'] in off: return self.redraw()
             if not pop['keep']: d['pop'] = None
             pop['cb'](pop['sel'])
         else:
@@ -2674,7 +2708,13 @@ class Editor(QWidget):
             if k == Qt.Key_Up: d['sel'] = (d['sel'] - 1) % 5
             elif k == Qt.Key_Down: d['sel'] = (d['sel'] + 1) % 5
             elif ret:
-                if d['sel'] == 2:
+                if d['sel'] == 0:
+                    def cb(j): self.hkb = j; self.hangul = True; self.ja = None; self.zen = None; self.go_warned = False; self.close_dialog(False)
+                    self.open_pop(HKB_POP, 80, 305, 438, cb, cur='한글 ' + HKB[self.hkb], on=HKB_ON)
+                elif d['sel'] == 1:
+                    def cb(j): self.ekb = j; self.hangul = False; self.ja = None; self.zen = None; self.close_dialog(False)
+                    self.open_pop(EKB_POP, 96, 305, 438, cb, cur='영문 ' + EKB[self.ekb], on=EKB_ON)
+                elif d['sel'] == 2:
                     def cb(j): self.ja = ('hira', 'kata')[j]; self.hangul = False; self.zen = None; self.close_dialog(False)
                     self.open_pop(JA_POP, 112, 305, 399, cb)
                 elif d['sel'] == 3:
@@ -3247,7 +3287,7 @@ class Editor(QWidget):
         path = f if os.path.isabs(f) else os.path.join(self.dir, f)
         paras = [Para(x) for x in self.extract(*r)]
         try:
-            if path.lower().endswith('.txt'): open(path, 'w', encoding='utf-8').write('\n'.join(''.join('' if c in MARK_IDX else (old_nfd(c) or '?') if c in REV else str(c) for c in p) for p in paras))
+            if path.lower().endswith('.txt'): open(path, 'w', encoding='utf-8').write('\n'.join(''.join('' if c in MARK_IDX else (old_nfd(c) or '?') if c in REV else str(c).translate(PUL_MAP) for c in p) for p in paras))
             else: write_r89wp(path, paras, '', self.paper, self.margin, self.tabs, self.custom)
         except OSError as e: return self.show_msg(['만들 수 없습니다', str(e)[:40]])
         self.show_msg(['블록을 저장했습니다'])
@@ -3358,7 +3398,10 @@ class Editor(QWidget):
         elif self.ja and Qt.Key_A <= k <= Qt.Key_Z:
             s, self.rbuf = roma_feed(self.rbuf, chr(k).lower())
             for ch in (s if self.ja == 'hira' else to_kata(s)): self.put(ch)
-        elif self.hangul and Qt.Key_A <= k <= Qt.Key_Z:
+        elif self.hangul and self.hkb == 1 and self.s3_key(ev, k, shift): pass
+        elif self.hangul and self.hkb == 2 and self.go_key(ev, k): pass
+        elif not self.hangul and self.ekb in EN_TABS and self.en_key(ev, k): pass
+        elif self.hangul and self.hkb == 0 and Qt.Key_A <= k <= Qt.Key_Z:
             L = chr(k); self.hangul_key(KEY2_SHIFT[L] if shift and L in KEY2_SHIFT else KEY2[L])
         else:
             t = ev.text()
@@ -3377,6 +3420,63 @@ class Editor(QWidget):
             else: return
         if not field_only:
             self.relayout(); self.want = self.col_of(self.cur_line(self.cur_idx()), self.cur_idx()[1])
+    def phys(self, ev, k):
+        """눌린 글쇠 -> (영문 자판 위치의 글쇠 글자, Shift인가). 자판 표에 있는 글쇠가 아니면 None"""
+        t = ev.text(); shift = bool(ev.modifiers() & Qt.ShiftModifier)
+        if t and ord(t[0]) >= 0x80 and 0x20 <= k < 0x7f: t = chr(k) if (shift or not (Qt.Key_A <= k <= Qt.Key_Z)) else chr(k).lower()      # 한글 입력기가 보낸 글자 대신 물리 키
+        if not t or not (0x21 <= ord(t[0]) <= 0x7E): return None
+        return SHIFT_OF.get(t[0], t[0].lower()), (t[0] in SHIFT_OF or t[0].isupper())
+    def en_key(self, ev, k):
+        """영문 드보락·프랑스·독일·스페인 자판: 글쇠 위치로 글자를 고른다"""
+        p = self.phys(ev, k); tab = EN_TABS[self.ekb]
+        if p is None or p[0] not in tab: return False
+        self.commit(); self.put(tab[p[0]][0 if p[1] else 1]); return True
+    def go_key(self, ev, k):
+        """한글 고어: 2벌식 자리에 옛 초성(ㅸ ㅂㄱ ㅅㄱ ㅂㄷ ㅅㄷ ㅅㅂ ㅂㅅ ㅿ ㆁ ㅂㅈ ㅅㅈ ㆆ)과 아래아가 얹힌 자판"""
+        p = self.phys(ev, k)
+        if p is None or p[0] not in K.GO_TAB: return False
+        g = K.GO_TAB[p[0]][0 if p[1] else 1]
+        if g is None: return True
+        if isinstance(g, str): self.commit(); self.put(g); return True
+        if isinstance(g, tuple): self.commit(); self.put(hchar(g[1])); return True
+        if g < 310: c = g % 31; kind = 'c'
+        else: c = (g - 310) % 29; kind = 'v'
+        if kind == 'v':
+            if c == 27: self.hangul_key('ㆍ')
+            elif c < 21: self.hangul_key(JUNG_L[c])
+            return True
+        if c < 19: self.hangul_key(CHO_L[c])
+        elif c == 30: self.commit(); self.put(chr(R.OLD_CHO_U[30]))          # ㆆ은 글자 코드가 없어 낱자로만 칠 수 있다
+        else:                                                              # 옛 초성: 받침이 될 수 없으니 새 글자를 시작한다
+            self.commit(); self.comp_start(c, None)
+        return True
+    def s3_key(self, ev, k, shift):
+        """한글 3벌식: 글쇠마다 초성, 중성, 종성이 따로 있다. 처리했으면 True"""
+        p = self.phys(ev, k)
+        if p is None or p[0] not in K.S3_TAB: return False
+        g = K.S3_TAB[p[0]][0 if p[1] else 1]
+        if g is None: return True
+        if isinstance(g, str): self.commit(); self.put(g); return True
+        if isinstance(g, tuple): self.commit(); self.put({59: '\u300c', 61: '\u300d', 91: '\u300e', 93: '\u300f'}.get(g[1]) or hchar(g[1])); return True
+        if g < 310: c, kind = g % 31, 'c'
+        elif g < 426: c, kind = (g - 310) % 29, 'v'
+        else: c, kind = (g - 426) % 31 + 1, 'j'
+        if (kind == 'c' and c > 18) or (kind == 'v' and c > 20) or (kind == 'j' and c > 27): return True      # 옛한글 글쇠는 칠 수 없다
+        self.s3_jamo(kind, c); return True
+    def s3_jamo(self, kind, i):
+        comp = self.comp
+        if kind == 'c':
+            if comp and comp[0] == i and comp[1] is None and i in (0, 3, 7, 9, 12):      # 같은 초성을 거듭 치면 쌍자음 (ㄱㄱ=ㄲ)
+                comp[0] = i + 1; return self.comp_update()
+            self.commit(); return self.comp_start(i, None)
+        if kind == 'v':
+            if comp and comp[2] == 0:
+                if comp[1] is None: comp[1] = i; return self.comp_update()
+                n = COMP_V.get((comp[1], i))
+                if n: comp[1] = n; return self.comp_update()
+            self.commit(); return self.comp_start(None, i)
+        if comp and comp[0] is not None and comp[1] is not None and comp[2] == 0: comp[2] = i; return self.comp_update()
+        self.commit(); self.put(JONG_L[i])
     def start_game(self):
         self.commit(); self.game = Tetris(); self.gtime = time.time(); self.gtimer.start(40); self.redraw()
     def stop_game(self):
@@ -3477,7 +3577,7 @@ class Editor(QWidget):
         elif act in ('cal', 'calc', 'phone'): self.open_dialog(act)
         elif act == 'chars': self.open_dialog('chars')
         elif act == 'kbd':
-            lab = self.zen or ('한글 2벌식' if self.hangul else '영문 미국') if not self.ja else None
+            lab = self.zen or self.kb_label() if not self.ja else None
             if lab and lab.endswith('사용자정의'): return          # 원본도 빈 사용자 글꼴이라 화면에 아무것도 나오지 않는다
             if lab in KBD_TAB: self.kbd = lab; self.redraw()
             else: self.show_msg(['아직 구현되지 않았습니다'])

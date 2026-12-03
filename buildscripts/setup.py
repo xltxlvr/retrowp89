@@ -20,7 +20,7 @@ from setuptools import setup
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)
 APP_NAME = 'retroWP89'
-VERSION = '1.0.1'
+VERSION = '1.0.2'
 MAIN = 'retrowp89.py'
 
 
@@ -53,7 +53,7 @@ def make_icns():
 OPTIONS = {
     'argv_emulation': False,                          # Qt와 함께 쓰면 문제가 되므로 끈다
     'iconfile': make_icns(),
-    'includes': ['retrowp89_render', 'retrowp89_zen', 'retrowp89_line', 'retrowp89_help', 'retrowp89_pft',
+    'includes': ['retrowp89_render', 'retrowp89_zen', 'retrowp89_line', 'retrowp89_help', 'retrowp89_pft', 'retrowp89_kbd',
                  'PIL.Image', 'PIL.ImageDraw', 'PIL.ImageOps'],
     'excludes': ['tkinter', 'unittest', 'pydoc'],
     'plist': {
