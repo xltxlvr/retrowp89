@@ -259,12 +259,13 @@ def old_nfd(ch):
     """옛한글 글자(아래아, 옛 초성·중성이 낀 글자) -> 한글 자모(U+1100~11FF) NFD: 초성 + 중성 + 종성. 풀 수 없으면 None"""
     if ch not in REV: return None
     code = REV[ch]; i, m, f = (code >> 10) & 31, (code >> 5) & 31, code & 31
-    if not (2 <= i <= 31 and (f == 1 or 2 <= f <= 17 or 19 <= f <= 29)): return None
+    if not (2 <= i <= 31 and (f == 1 or 2 <= f <= 17 or 19 <= f <= 29 or f in (0, 31))): return None      # 종성 코드 0, 31 = ㆁ, ㆆ (18, 30은 무엇인지 몰라 풀지 않는다)
     if m in R.MID_CODE: j = chr(0x1161 + R.MID_CODE.index(m))
     elif m in R.MID_OLD: j = chr(R.OLD_JUNG_U[21 + R.MID_OLD.index(m)])
     else: return None
     fi = 0 if f == 1 else (f - 1 if f <= 17 else f - 2)
-    return (chr(0x1100 + i - 2) if i <= 20 else chr(R.OLD_CHO_U[i - 2])) + j + (chr(0x11A7 + fi) if fi else '')
+    tail = chr(0x11F0) if f == 0 else chr(0x11F9) if f == 31 else (chr(0x11A7 + fi) if fi else '')
+    return (chr(0x1100 + i - 2) if i <= 20 else chr(R.OLD_CHO_U[i - 2])) + j + tail
 
 HONG = code_to_char(0x8000 | (20 << 10) | (30 << 5) | 5)      # 'ㅎ + 아래아 + ㄴ' (아래아 흔)
 HONG_BITS = 0x3c000000ff003c00660066003c00000018000000600060007f000000000      # 16x16 (원본 화면의 첫 메뉴 제목에서 옮긴 것)
@@ -2047,11 +2048,13 @@ class Editor(QWidget):
         self.rbuf = ''
     def comp_char(self):
         cho, jung, jong = self.comp
-        if cho is not None and jung is not None and (jung >= 21 or cho >= 19):      # 아래아, 옛 중성, 옛 초성이 낀 글자는 옛한글 코드로
-            return code_to_char(0x8000 | ((cho+2) << 10) | ((OLDM[jung] if jung >= 21 else R.MID_CODE[jung]) << 5) | (1 if jong == 0 else (jong + 1 if jong <= 16 else jong + 2)))
+        if cho is not None and jung is not None and (jung >= 21 or cho >= 19 or jong >= 28):      # 아래아, 옛 중성, 옛 초성이 낀 글자는 옛한글 코드로
+            return code_to_char(0x8000 | ((cho+2) << 10) | ((OLDM[jung] if jung >= 21 else R.MID_CODE[jung]) << 5) | self.fcode(jong))
         if cho is not None and jung is not None: return make_syl(cho, jung, jong)
         if cho is not None: return chr(R.OLD_CHO_U[cho]) if cho >= 19 else CHO_L[cho]
         return 'ㆍ' if jung == 21 else 'ㆎ' if jung == 22 else chr(R.OLD_JUNG_U[jung - 2]) if jung > 22 else JUNG_L[jung]
+    @staticmethod
+    def fcode(jong): return 1 if jong == 0 else jong + 1 if jong <= 16 else jong + 2 if jong <= 27 else {28: 18, 29: 30, 30: 31, 31: 0}[jong]      # 종성 번호 -> 조합형 종성 코드 (28~31: 옛 종성)
     def comp_start(self, cho, jung): self.comp = [cho, jung, 0]; self.put(self.comp_char())
     def comp_update(self): self._op_set = True; p, c = self.cur; self.paras[p][c-1] = ac(self.comp_char(), at(self.paras[p][c-1]), fo(self.paras[p][c-1]))
     def hangul_key(self, j):
@@ -2072,6 +2075,10 @@ class Editor(QWidget):
             n = (COMP_V_GO if self.hkb == 2 else COMP_V).get((jung, v))
             if n: self.comp[1] = n; return self.comp_update()
             self.commit(); return self.comp_start(None, v)
+        if jong >= 30:                                      # 고어: 모음 사이의 마지막 자음은 다음 글자의 초성 (ㆁ만 초성이 될 수 있고 ㆆ은 낱자)
+            self.comp[2] = 0; self.comp_update(); self.commit()
+            if jong == 31: return self.comp_start(27, v)
+            self.put(chr(R.OLD_CHO_U[30])); return self.comp_start(None, v)
         first, second = SPLIT_J[jong] if jong in SPLIT_J else (0, jong)
         self.comp[2] = first; self.comp_update(); self.commit()
         self.comp_start(C_OF[JONG_L[second]], v)
@@ -3425,7 +3432,7 @@ class Editor(QWidget):
         t = ev.text(); shift = bool(ev.modifiers() & Qt.ShiftModifier)
         if t and ord(t[0]) >= 0x80 and 0x20 <= k < 0x7f: t = chr(k) if (shift or not (Qt.Key_A <= k <= Qt.Key_Z)) else chr(k).lower()      # 한글 입력기가 보낸 글자 대신 물리 키
         if not t or not (0x21 <= ord(t[0]) <= 0x7E): return None
-        return SHIFT_OF.get(t[0], t[0].lower()), (t[0] in SHIFT_OF or t[0].isupper())
+        return SHIFT_OF.get(t[0], t[0].lower()), (shift or t[0] in SHIFT_OF)      # 맥 한글 입력기가 글자 대신 보낸 글쇠는 소문자라서 Shift 상태는 수정 키로 본다
     def en_key(self, ev, k):
         """영문 드보락·프랑스·독일·스페인 자판: 글쇠 위치로 글자를 고른다"""
         p = self.phys(ev, k); tab = EN_TABS[self.ekb]
@@ -3446,8 +3453,10 @@ class Editor(QWidget):
             elif c < 21: self.hangul_key(JUNG_L[c])
             return True
         if c < 19: self.hangul_key(CHO_L[c])
-        elif c == 30: self.commit(); self.put(chr(R.OLD_CHO_U[30]))          # ㆆ은 글자 코드가 없어 낱자로만 칠 수 있다
-        else:                                                              # 옛 초성: 받침이 될 수 없으니 새 글자를 시작한다
+        elif c in (27, 30) and self.comp and self.comp[0] is not None and self.comp[1] is not None and self.comp[2] == 0:
+            self.comp[2] = 31 if c == 27 else 30; self.comp_update()          # 모음 다음의 ㆁ, ㆆ은 종성 (ㆁ=종성 31, ㆆ=종성 30)
+        elif c == 30: self.commit(); self.put(chr(R.OLD_CHO_U[30]))          # 초성 ㆆ은 글자 코드가 없어 낱자로만 칠 수 있다
+        else:                                                              # 그 밖의 옛 초성은 받침이 될 수 없으니 새 글자를 시작한다
             self.commit(); self.comp_start(c, None)
         return True
     def s3_key(self, ev, k, shift):
