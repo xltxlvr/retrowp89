@@ -232,13 +232,24 @@ def u2code(ch):
     o = ord(ch) - 0xAC00; f = o % 28; m = (o // 28) % 21; i = o // 588
     fc = 1 if f == 0 else (f + 1 if f <= 16 else f + 2)
     return 0x8000 | ((i+2) << 10) | (R.MID_CODE[m] << 5) | fc
-OLD, REV = {}, {}
+OLD_BASE = 0xF0000                                   # 옛한글 조합형 글자(아래아 등)는 조합형 코드(15비트)를 그대로 사설 영역 글자로 삼는다: 저장해도 번호가 바뀌지 않는다
+class _OldRev:
+    def __contains__(self, ch): return isinstance(ch, str) and len(ch) == 1 and OLD_BASE <= ord(ch) < OLD_BASE + 0x8000
+    def __getitem__(self, ch):
+        if ch not in self: raise KeyError(ch)
+        return 0x8000 | (ord(ch) - OLD_BASE)
+REV = _OldRev()
 def code_to_char(code):
     u = R.johab_to_unicode(code)
     if u: return u
-    if code not in OLD:
-        OLD[code] = chr(0xE000 + len(OLD)); REV[OLD[code]] = code
-    return OLD[code]
+    return chr(OLD_BASE + (code & 0x7FFF))
+def old_nfd(ch):
+    """아래아(ㆍ)와 아래아+ㅣ(ㆎ)가 낀 옛한글 글자 -> 자모 NFD (초성 + 중성 U+119E/U+11A1 + 종성). 그 밖의 옛한글은 None"""
+    if ch not in REV: return None
+    code = REV[ch]; i, m, f = (code >> 10) & 31, (code >> 5) & 31, code & 31
+    if not (2 <= i <= 20 and m in (30, 31) and (f == 1 or 2 <= f <= 17 or 19 <= f <= 29)): return None
+    fi = 0 if f == 1 else (f - 1 if f <= 17 else f - 2)
+    return chr(0x1100 + i - 2) + chr(0x119E if m == 30 else 0x11A1) + (chr(0x11A7 + fi) if fi else '')
 
 HONG = code_to_char(0x8000 | (20 << 10) | (30 << 5) | 5)      # 'ㅎ + 아래아 + ㄴ' (아래아 흔)
 HONG_BITS = 0x3c000000ff003c00660066003c00000018000000600060007f000000000      # 16x16 (원본 화면의 첫 메뉴 제목에서 옮긴 것)
@@ -322,7 +333,7 @@ def md_norm(s):
     특수 문자표의 반각 따옴표와 낫표(사설 영역 글자)는 같은 모양의 유니코드 글자로 바꾼다. 전각 영문과 숫자, 동그라미 숫자 등은 그대로 둔다."""
     return MD_COMPAT.sub(lambda m: unicodedata.normalize('NFKC', m.group()), s.translate(MD_SP2))
 def md_text(s):
-    s = md_norm(s).translate(LN.MD_MAP)
+    s = ''.join(old_nfd(c) or c for c in md_norm(s).translate(LN.MD_MAP))         # 아래아가 낀 글자는 자모 NFD로 (ㅎ+ㆍ+ㄴ)
     s = MD_ESC.sub(r'\\\1', s)
     return re.sub(r'^(\s*)([#>+\-]|\d+\.)', lambda m: m.group(1) + '\\' + m.group(2), s)     # 줄머리의 # > - + 1. 은 마크다운 기호로 읽히지 않게
 def md_style(ch):
@@ -1104,7 +1115,7 @@ class Editor(QWidget):
             try: write_md(os.path.splitext(path)[0] + '.md', self.clean_paras(), self.remarks, self.hf); self.md_ok = True      # 저장할 때마다 같은 이름의 .md도 함께 만든다
             except OSError: self.md_ok = False
             self.clean_sig = self.doc_sig(); return
-        txt = '\n'.join(''.join('' if (c in MARK_IDX or pic_id(c) is not None) else '?' if c in REV else str(c) for c in p) for p in self.clean_paras())
+        txt = '\n'.join(''.join('' if (c in MARK_IDX or pic_id(c) is not None) else (old_nfd(c) or '?') if c in REV else str(c) for c in p) for p in self.clean_paras())
         open(path, 'w', encoding='utf-8').write(txt); self.path = path; self.dir = os.path.dirname(os.path.abspath(path)); self.clean_sig = self.doc_sig()
 
     # ----- 배치 -----
@@ -2542,6 +2553,7 @@ class Editor(QWidget):
             if field.strip():
                 self.remarks = d['rem']
                 name = field.strip()
+                if '.' not in os.path.basename(name): name += '.R89WP'        # 확장자를 안 붙이면 R89WP
                 if not os.path.isabs(name): name = os.path.join(self.dir, name)
                 try: self.write(name); self.quit_after and self.finish(); self.show_msg(['저장했습니다' + ('' if name.lower().endswith(EXT) else ' (글자만 UTF-8 텍스트)'), os.path.basename(name)] + ([os.path.splitext(os.path.basename(name))[0] + '.md 도 만들었습니다'] if name.lower().endswith(EXT) and self.md_ok else []))
                 except OSError as e: self.quit_after = False; self.show_msg(['저장할 수 없습니다', str(e)[:40]])
@@ -3235,7 +3247,7 @@ class Editor(QWidget):
         path = f if os.path.isabs(f) else os.path.join(self.dir, f)
         paras = [Para(x) for x in self.extract(*r)]
         try:
-            if path.lower().endswith('.txt'): open(path, 'w', encoding='utf-8').write('\n'.join(''.join('' if c in MARK_IDX else '?' if c in REV else str(c) for c in p) for p in paras))
+            if path.lower().endswith('.txt'): open(path, 'w', encoding='utf-8').write('\n'.join(''.join('' if c in MARK_IDX else (old_nfd(c) or '?') if c in REV else str(c) for c in p) for p in paras))
             else: write_r89wp(path, paras, '', self.paper, self.margin, self.tabs, self.custom)
         except OSError as e: return self.show_msg(['만들 수 없습니다', str(e)[:40]])
         self.show_msg(['블록을 저장했습니다'])
