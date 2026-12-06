@@ -108,6 +108,10 @@ MENUS = [
 FONT_ITEMS = [('외곽선','O',A_OUT),('그림자','S',A_SHADOW),('음  영','A',A_SHADE),('역  상','R',A_INV),('밑  줄','U',A_UL),
               ('진하게','B',A_BOLD),('세로확대','V',A_TALL),('가로확대','H',A_WIDE),('한글  :','K',0),('영문  :','E',0),
               ('일어  :','J',0),('보통모양','N',-1),('- 완료 -','D',-2)]
+FIND_ITEM = ('- 찾기 -', 'F', -3)
+def font_items(d):
+    """글자 모양 상자의 항목: 블록이 있을 때(새 글자 모양)에는 '- 찾기 -'가 하나 더 붙는다"""
+    return FONT_ITEMS + ([FIND_ITEM] if d.get('blk') and not d.get('find') else [])
 PARA_ITEMS = [('왼쪽  끝','L','left',(1,79),'왼쪽 끝은? (1 - 79)'), ('오른  끝','R','right',(2,80),'오른 끝은? (2 - 80)'),
               ('들여쓰기','I','indent',(-78,64),'들여/내어쓰기의 양은? (-78 - 64)'),
               ('줄  간격','S','spacing',(-14,32),'줄 사이의 간격은? (-14 - 32)'), ('정렬방식','A','align',None,None), ('- 완료 -','D','done',None,None)]
@@ -341,6 +345,21 @@ class AC(str):
 def ac(ch, a=0, f=0):
     c = AC(ch); c.a = a; c.f = f; return c
 def at(ch): return getattr(ch, 'a', 0)
+def shape_fx(m, a, px=1, py=1):
+    """외곽선·그림자 글자 모양. DOSBox 화면(보통/외곽선/그림자 같은 글)과 대조해 읽은 것: 외곽선은 글자 둘레 바깥 4방향 한 점 띠(글자 자리는 비움),
+    그림자는 글자를 아래로 한 점, 오른쪽 아래로 한 점 옮긴 것을 합쳐 글자 자리를 뺀 것. 둘을 함께 지정하면 두 띠의 합집합(글자 자리는 비움, 외곽선+그림자 캡처와 대조). 글자 칸 가로 밖으로 번진 점은 그리지 않고,
+    위아래로 번진 점은 이웃 줄에 그린다. 위아래로 py점씩 넓힌 그림을 돌려준다 (그릴 때 y - py에 둔다)"""
+    W, H = m.size
+    base = Image.new('L', (W, H + 2 * py), 0); base.paste(m, (0, py))
+    def sh(img, dx, dy): o = Image.new('L', img.size, 0); o.paste(img, (dx, dy)); return o
+    g = base; r = Image.new('L', base.size, 0)
+    if a & A_OUT:
+        dil = ImageChops.lighter(ImageChops.lighter(sh(g, px, 0), sh(g, -px, 0)), ImageChops.lighter(sh(g, 0, py), sh(g, 0, -py)))
+        r = ImageChops.lighter(r, ImageChops.subtract(dil, g))
+    if a & A_SHADOW:
+        r = ImageChops.lighter(r, ImageChops.subtract(ImageChops.lighter(sh(g, 0, py), sh(g, px, py)), g))
+    base = r
+    return base
 DJ = 0x100        # 글꼴 값의 '직결' 표지: 한글 직결 자판으로 친 한글 글자. 화면과 문서에는 한글로 있고 내보낼 때만 직결 글쇠(ASCII)가 된다
 def fo(ch): return getattr(ch, 'f', 0)      # 글꼴: 아래 4비트 = 한글 글꼴(0 명조, 1 고딕, 2 샘물), 윗 비트 = 영문 벌(0 고딕, 1 윗첨자, 2 아래첨자, 3 이탤릭, 4 필기체)
 def _mk_roma():
@@ -807,16 +826,17 @@ class Canvas:
         cw, chh = w*sx, 16*sy
         inv = inv ^ bool(a & A_INV)
         if inv: self.rect(x, y, x+cw, y+chh, FG)
-        elif a & A_SHADE:
+        if a & A_SHADE:                                       # 블록으로 고른 음영 글자는 칸 전체가 뒤집혀(DOSBox 캡처와 대조) 바탕 점무늬가 서로 바뀐다
             k = ('sh', cw, chh, (x+y) & 1)
             if k not in self.masks:
                 m = Image.new('L', (cw, chh)); m.putdata([255 if (i % cw + i // cw + k[3]) % 2 == 0 else 0 for i in range(cw*chh)])
                 self.masks[k] = m
-            self.im.paste(FG, (x, y), self.masks[k])
+            self.im.paste(BG if inv else FG, (x, y), self.masks[k])
         if bits:
             m = self.mask(bits, w, 16, (x + y) & 1 if dim else -1, bool(a & A_BOLD))
             if sx > 1 or sy > 1: m = m.resize((m.width*sx, m.height*sy), Image.NEAREST)
-            self.im.paste(BG if inv else FG, (x, y), m)
+            if a & (A_OUT | A_SHADOW): self.im.paste(BG if inv else FG, (x, y - 1), shape_fx(m, a))
+            else: self.im.paste(BG if inv else FG, (x, y), m)
         if a & A_UL: self.rect(x, y+chh-1, x+cw, y+chh, BG if inv else FG)
         return cw
     def draw_char(self, x, y, ch, inv=False, dim=False): return self.cell(x, y, ch, 0, inv, dim)
@@ -897,7 +917,8 @@ class PrintCanvas(Canvas):
             if a & A_BOLD:
                 m2 = Image.new('L', (m.width + 1, m.height)); m2.paste(m, (0, 0)); sh = Image.new('L', (m.width + 1, m.height)); sh.paste(m, (1, 0)); m = ImageChops.lighter(m2, sh)
             if sx > 1 or sy > 1: m = m.resize((m.width * sx, m.height * sy), Image.NEAREST)
-            self.im.paste(BG if inv else FG, (X, Y), m)
+            if a & (A_OUT | A_SHADOW): self.im.paste(BG if inv else FG, (X, Y - 2), shape_fx(m, a, 2, 2))
+            else: self.im.paste(BG if inv else FG, (X, Y), m)
         if a & A_UL: self.im.paste(BG if inv else FG, (X, Y + DH - 2, X + DW, Y + DH))
         return cw
 
@@ -1762,7 +1783,9 @@ class Editor(QWidget):
                     w = cv.cell(x, cy, ch, a, False, False, raw, fo(ch)); cv.rect(x, cy+14, x+w, cy+16, FG)
                 else:
                     w = cv.cell(x, cy, ch, a, inv or cur, False, raw, fo(ch))
-                x += w + 8 * self.xtra.get((pi, i), 0)
+                xt = self.xtra.get((pi, i), 0)
+                if xt and inv: cv.rect(x + w, cy, x + w + 8 * xt, cy + 16, FG)          # 좌우정렬로 늘어난 빈 칸도 블록이면 뒤집힌다 (캡처)
+                x += w + 8 * xt
             if last:
                 cur_end = show_cursor and self.blink and (pi, len(par)) == (p, c)
                 cy = y if pinfo else y + h - 16
@@ -1864,6 +1887,7 @@ class Editor(QWidget):
         cv = self.cv; d = self.dialog; kind = d['kind']
         if kind in ('cal', 'calc', 'phone'): return getattr(self, 'draw_' + kind)(d)
         (x0, y0, x1, y1), title, ty, ly = DLG[kind]
+        if kind == 'font' and d.get('blk') and not d.get('find'): y1 += 16
         cv.frame(x0, y0, x1, y1)
         title = d.get('title', title)
         cv.text(cv.center_x(x0, x1, title) + TITLE_DX.get(kind, 0), ty, title)
@@ -1875,10 +1899,11 @@ class Editor(QWidget):
             if val != '': cv.text(vx, y, val, inv=sel)
             if key: cv.text(x1 - 14, y, key, inv=sel)
         if kind == 'font':
-            for i, (lab, key, bit) in enumerate(FONT_ITEMS):
+            S = d['fd'] if d.get('find') else d
+            for i, (lab, key, bit) in enumerate(font_items(d)):
                 y = 38 + 16*i
-                if 0 < bit < 256: row(i, y, lab, '○' if d['attr'] & bit else '×', 328, key)
-                elif key in FONT_POP: row(i, y, lab, d['fonts'][key], 312, key)
+                if 0 < bit < 256: row(i, y, lab, ({None: '?', True: '○', False: '×'}[S['tri'][bit]]) if d.get('blk') else ('○' if d['attr'] & bit else '×'), 328, key)
+                elif key in FONT_POP: row(i, y, lab, S['fonts'][key], 312, key)
                 else: row(i, y, lab, '', 328, key)
         elif kind == 'para':
             f = d['fmt']
@@ -2577,6 +2602,10 @@ class Editor(QWidget):
             d['attr'] = at(self.paras[r[0][0]][r[0][1]]) if r else self.cur_attr
             cf = at_f = (fo(self.paras[r[0][0]][r[0][1]]) if r else self.cur_font)
             d['fonts'] = {'K': KNAMES[cf & 15], 'E': ENAMES[(cf >> 4) & 15], 'J': self.fonts.get('J', '')}
+            if r:                      # 블록이 있으면 '새 글자 모양': 값은 ?(그대로 둠)에서 시작하고, 찾기로 '찾는 글자 모양'을 정할 수 있다
+                d['blk'] = True; d['find'] = False; d['title'] = '새 글자 모양'
+                d['tri'] = {it[2]: None for it in FONT_ITEMS if 0 < it[2] < 256}; d['fonts'] = {'K': '', 'E': '', 'J': ''}
+                d['fd'] = {'tri': dict(d['tri']), 'fonts': {'K': '', 'E': '', 'J': ''}}
         elif kind == 'para':
             fs = [pfmt(self.paras[p]) for p in self.fmt_paras()]       # 블록 안의 문단들이 서로 다르면 그 항목은 비운다
             d['fmt'] = {k: (fs[0][k] if all(f[k] == fs[0][k] for f in fs) else None) for k in DEF_FMT}
@@ -2607,7 +2636,46 @@ class Editor(QWidget):
         if accept: self.dialog_done(kind, field, d)
         if kind in ('font', 'para') and 'sig0' in d and self.doc_sig() == d['sig0']: self.last_op = d['prev_op']          # 바꾼 것이 없으면 앞의 작업이 그대로 되돌릴 대상
         self.relayout(); self.scroll_to_cursor(); self.redraw()
+    def shape_ok(self, ch, tri, fonts):
+        a = at(ch); f = fo(ch)
+        for bit, v in tri.items():
+            if v is not None and bool(a & bit) != v: return False
+        ks = KNAMES.index(fonts['K']) if fonts['K'] in KNAMES else None
+        es = ENAMES.index(fonts['E']) if fonts['E'] in ENAMES else None
+        if ks is None and es is None: return True
+        if islat(str(ch)[0]): return es is not None and (f >> 4) & 15 == es
+        return ks is not None and f & 15 == ks
+    def find_shape(self, d):
+        """찾는 글자 모양: 커서에서 뒤로 그 모양인 글자를 찾아, 그 글자들이 끝난 바로 다음으로 커서를 옮긴다"""
+        S = d['fd']; p0, c0 = self.cur; hit = None
+        for p in range(p0, len(self.paras)):
+            par = self.paras[p]
+            for i in range(c0 if p == p0 else 0, len(par)):
+                if self.shape_ok(par[i], S['tri'], S['fonts']):
+                    e = i
+                    while e < len(par) and self.shape_ok(par[e], S['tri'], S['fonts']): e += 1
+                    hit = (p, e); break
+            if hit: break
+        self.close_dialog(False)
+        if hit: self.cur = hit; self.anchor = None; self.comp = None; self.sync_attr(); self.scroll_to_cursor(); self.redraw()
+        else: self.show_msg(['찾는 글자 모양이 없습니다'])
     def dialog_done(self, kind, field, d):
+        if kind == 'font' and d.get('blk'):
+            r = self.sel_range()
+            if r:
+                tri = d['tri']; K = KNAMES.index(d['fonts']['K']) if d['fonts']['K'] in KNAMES else None; E = ENAMES.index(d['fonts']['E']) if d['fonts']['E'] in ENAMES else None
+                for p in range(r[0][0], r[1][0] + 1):
+                    par = self.paras[p]
+                    for i in range(r[0][1] if p == r[0][0] else 0, r[1][1] if p == r[1][0] else len(par)):
+                        a = at(par[i]); f = fo(par[i])
+                        for bit, v in tri.items():
+                            if v is True: a |= bit
+                            elif v is False: a &= ~bit
+                        if K is not None: f = (f & ~15) | K
+                        if E is not None: f = (f & ~0xF0) | (E << 4)
+                        par[i] = ac(str(par[i]), a, f)
+                self.anchor = None; self.sync_attr()
+            return
         if kind == 'font':
             self.cur_attr = d['attr']; self.fonts = d['fonts']; self.cur_font = font_idx(d['fonts'])
             r = self.sel_range()
@@ -2722,6 +2790,8 @@ class Editor(QWidget):
         ret = k in (Qt.Key_Return, Qt.Key_Enter)
         if d.get('sub'): return self.num_key(ev, k)
         if d.get('pop'): return self.pop_key(ev, k)
+        if k == Qt.Key_Escape and kind == 'font' and d.get('find'):
+            d['find'] = False; d['title'] = '새 글자 모양'; d['sel'] = len(FONT_ITEMS); return self.redraw()      # 찾는 글자 모양에서 물러나면 새 글자 모양으로
         if k == Qt.Key_Escape: return self.close_dialog(False)
         if kind == 'cal':
             y, m = d['ym']
@@ -2750,21 +2820,28 @@ class Editor(QWidget):
                     d['expr'] += t
             return self.redraw()
         if kind == 'font':
-            n = len(FONT_ITEMS)
+            items = font_items(d); n = len(items); S = d['fd'] if d.get('find') else d
             def pick(i):
-                d['sel'] = i; lab, key, bit = FONT_ITEMS[i]
-                if bit > 0: d['attr'] ^= bit
-                elif bit == -1: d['attr'] = 0
-                elif bit == -2: return self.close_dialog(True)
+                d['sel'] = i; lab, key, bit = items[i]
+                if bit > 0:
+                    if d.get('blk'): S['tri'][bit] = {None: True, True: False, False: None}[S['tri'][bit]]      # ? -> ○ -> × -> ?
+                    else: d['attr'] ^= bit
+                elif bit == -1:
+                    if d.get('blk'): S['tri'] = {b: False for b in S['tri']}; S['fonts'].update(K=KNAMES[0], E=ENAMES[0])
+                    else: d['attr'] = 0
+                elif bit == -2:
+                    if d.get('find'): return self.find_shape(d)
+                    return self.close_dialog(True)
+                elif bit == -3: d['find'] = True; d['title'] = '찾는 글자 모양'; d['sel'] = 0
                 elif key in FONT_POP:
-                    def cb(j, key=key): d['fonts'][key] = FONT_POP[key][j][0]
+                    def cb(j, key=key): S['fonts'][key] = FONT_POP[key][j][0]
                     self.open_pop(FONT_POP[key], 38 + 16*i + 9, 304, 397, cb)
             if k == Qt.Key_Up: d['sel'] = (d['sel'] - 1) % n
             elif k == Qt.Key_Down: d['sel'] = (d['sel'] + 1) % n
             elif ret or k == Qt.Key_Space: pick(d['sel'])
             else:
                 t = ev.text().upper()
-                for i, it in enumerate(FONT_ITEMS):
+                for i, it in enumerate(items):
                     if t == it[1]: pick(i); break
             return self.redraw() if self.dialog else None
         if kind == 'para':
@@ -3285,8 +3362,9 @@ class Editor(QWidget):
             return self.pop_key(KeyShim(Qt.Key_Escape, Qt.NoModifier, ''), Qt.Key_Escape)        # 상자 바깥을 누르면 상자만 닫는다
         if kind not in DLG: return
         bx0, by0, bx1, by1 = DLG[kind][0]
+        if kind == 'font' and d.get('blk') and not d.get('find'): by1 += 16
         if not (bx0 <= x <= bx1 and by0 <= y <= by1): return
-        rows = {'phr_reg': (68, PHRASE_N), 'phr_run': (68, PHRASE_N), 'special': (68, 3), 'hf_sel': (68, 3), 'hf_spec': (68, 2), 'mmenu': (68, 2), 'font': (38, len(FONT_ITEMS)), 'para': (70, len(PARA_ITEMS)), 'tocm': (68, 3), 'line': (68, LN.STYLES), 'chars': (68, len(CHARS_ITEMS)), 'print': (68, len(PRINT_ITEMS))}
+        rows = {'phr_reg': (68, PHRASE_N), 'phr_run': (68, PHRASE_N), 'special': (68, 3), 'hf_sel': (68, 3), 'hf_spec': (68, 2), 'mmenu': (68, 2), 'font': (38, len(font_items(d))), 'para': (70, len(PARA_ITEMS)), 'tocm': (68, 3), 'line': (68, LN.STYLES), 'chars': (68, len(CHARS_ITEMS)), 'print': (68, len(PRINT_ITEMS))}
         if kind in rows:
             top, n = rows[kind]; i = (y - top) // 16
             if y >= top and 0 <= i < n: d['sel'] = i; return self.dialog_key(ret, Qt.Key_Return, Qt.NoModifier)
