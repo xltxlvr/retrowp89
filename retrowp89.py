@@ -100,7 +100,7 @@ MENUS = [
     ('출력', [('인쇄','@P','print',1), ('프린터 설정','^P','nyi',0)]),
     ('화면', [('수직 나누기','^WV','wv','N'), ('수평 나누기','^WH','wh','N'), ('화면 닫기','^WC','wc','Y'), ('다른 화면','@W','wo','Y'),
             ('모양 바꾸기','^WX','wx','V'), ('크기 조절','^WS','ws','V'), ('화면 확대','^WZ','wz','Y')]),
-    ('특수기능', [('목차만들기','','toc',1), ('그림넣기','','pic',1), ('그림설명','','pcap',1), ('메일 머지','','nyi',0), ('소  트','','nyi',0)]),
+    ('특수기능', [('목차만들기','','toc',1), ('그림넣기','','pic',1), ('그림설명','','pcap',1), ('메일 머지','','mail',1), ('소  트','','sort',1)]),
     ('선택사항', [('표식 보이기','','marks',1), ('눈금 감추기','','ruler',1), ('저장 간격   0','','nyi',1), ('탭설정','','tabs',1),
               ('배경색','','bg',1), ('시  계','','clock',1)]),
 ]
@@ -141,6 +141,7 @@ EKB_ON = (0, 1, 2, 3, 8)
 HKB_POP = [('한글 ' + n, '') for n in HKB]
 EKB_POP = [('영문 ' + n, '') for n in EKB]
 EN_TABS = {1: K.DV_TAB, 2: K.FR_TAB, 3: K.DE_TAB, 8: K.ES_TAB}      # 영문 자판 번호 -> 글쇠 표
+MMENU_ITEMS = ['데이터 화일 만들기', '메일 머지 하기']
 TOC_ITEMS = [('목   차', 248), ('표  목차', 248), ('그림 목차', 240)]      # (글자, x) 원본 화면 대조
 ZEN_POP = [('전각 ' + n, '') for n in Z.ZEN_NAMES]
 HALF_POP = [('반각 ' + n, '') for n in Z.HALF_NAMES]
@@ -188,6 +189,11 @@ DLG = {
     'goline': ((80,50,501,85),   '이동할 행 번호는?', 52, 68),
     'gopage': ((80,50,501,85),   '이동할 페이지 번호는?', 52, 68),
     'toc':    ((80,50,501,85),   '목차를 저장할 화일의 이름은?', 52, 68),
+    'mmenu':  ((200,49,357,101), '메일 머지', 50, 66),         # 특수기능 > 메일 머지: 원본 화면을 못 봐서 상자 모양은 다른 목록 상자를 본뜬 것
+    'mdata':  ((80,50,501,85),   '데이터 화일 이름은?', 52, 68),
+    'mrun':   ((80,50,501,85),   '데이터 화일 이름은?', 52, 68),
+    'mout':   ((80,50,501,85),   '출력 화일 이름은?', 52, 68),
+    'sortopt': ((80,50,501,85),  '소트 선택사항 < R +숫자 >', 52, 68),
     'rfind':  ((80,50,501,85),   '찾는 문자열', 52, 68),
     'fopt':   ((80,50,501,85),   '선택사항 < G B W U N 숫자 A ? >', 52, 68),
     'ropt':   ((80,50,501,85),   '선택사항 < G B W U N 숫자 A ? >', 52, 68),
@@ -201,8 +207,8 @@ DLG = {
 DEF_TABS = list(range(0, 80, 8))                  # 눈금의 ▼ 표시: 기본 탭 위치 (0부터 센 칸)
 TAB_HELP = '<--> 이동  <SP> 지정/해제   <Enter> 선택  <ESC> 취소'
 TITLE_DX = {'print': -3, 'find': 1, 'repl': 1, 'rfind': 1, 'fopt': 1, 'ropt': 1, 'tocm': 1, 'toc': -3, 'line': 1, 'special': -3, 'hf_spec': -3, 'hf_sel': -3}                      # 인쇄 상자의 제목은 가운데보다 3점 왼쪽 (원본 화면과 대조)
-FIELD_KINDS = ('find', 'repl', 'rfind', 'fopt', 'ropt', 'open', 'bread', 'bwrite', 'saveas', 'toc', 'goline', 'gopage', 'pic', 'picw')
-SEARCH_KINDS = ('find', 'repl', 'rfind', 'fopt', 'ropt', 'open', 'bread', 'bwrite', 'toc', 'goline', 'gopage', 'pic', 'picw')      # 한 줄 입력 상자
+FIELD_KINDS = ('find', 'repl', 'rfind', 'fopt', 'ropt', 'open', 'bread', 'bwrite', 'saveas', 'toc', 'goline', 'gopage', 'pic', 'picw', 'mdata', 'mrun', 'mout', 'sortopt')
+SEARCH_KINDS = ('find', 'repl', 'rfind', 'fopt', 'ropt', 'open', 'bread', 'bwrite', 'toc', 'goline', 'gopage', 'pic', 'picw', 'mdata', 'mrun', 'mout', 'sortopt')      # 한 줄 입력 상자
 # '×' 글자 (8x16 비트맵)
 O_GLYPH = 0
 for r, row in zip(range(4, 11), ['00111100','01000010','10000001','10000001','10000001','01000010','00111100']):
@@ -981,6 +987,7 @@ class Editor(QWidget):
         self.cv = Canvas(fonts, hanja)
         self.pfts = {}                                       # 24핀 프린터 글꼴 (HANGUL1/2 따로): 있으면 PDF 출력에 쓴다. 인쇄 > 인쇄옵션 > 자형 대치에서 고른다
         self.paras = [Para()]; self.cur = (0, 0); self.want = 0
+        self.mail_file = ''; self.sort_opt = ''
         self.hkb = 0; self.ekb = 0; self.go_warned = False            # 한글 자판(HKB 번호), 영문 자판(EKB 번호)
         self.hangul = False; self.ja = None; self.zen = None; self.kbd = None; self.rbuf = ''; self.insert = True; self.comp = None; self.cur_attr = 0; self.cur_font = 0
         self.top = 0; self.path = None; self.last_del = None; self.last_op = None; self._op_set = False; self.last_menu = 1      # F10은 마지막으로 열었던 메뉴에서 열린다 (처음에는 서류철)
@@ -1839,8 +1846,8 @@ class Editor(QWidget):
                 sel = (i == d['sel']); y = 68 + 16*i
                 if sel: cv.rect(x0+2, y, x1-1, y+16, FG)
                 cv.text(lx, y, lab, inv=sel); cv.text(SPECIAL_X, y, '표식', inv=sel)
-        elif kind in ('hf_sel', 'hf_spec'):
-            for i, lab in enumerate(HF_SIDES if kind == 'hf_sel' else HF_SPECIAL):
+        elif kind in ('hf_sel', 'hf_spec', 'mmenu'):
+            for i, lab in enumerate(HF_SIDES if kind == 'hf_sel' else MMENU_ITEMS if kind == 'mmenu' else HF_SPECIAL):
                 sel = (i == d['sel']); y = 68 + 16*i
                 if sel: cv.rect(x0+2, y, x1-1, y+16, FG)
                 cv.text(x0+8, y, lab, inv=sel)
@@ -2562,6 +2569,11 @@ class Editor(QWidget):
             ph = self.phrases[d['sel']]
             if ph: self.snap_op(); self.anchor = None; self.insert_pieces([list(pc) for pc in ph[0]], [dict(f) if f else None for f in ph[1]])
         elif kind == 'tocm': self.toc_kind = d['sel']; self.open_dialog('toc', '')
+        elif kind == 'mmenu': self.open_dialog('mdata' if d['sel'] == 0 else 'mrun', self.mail_file)
+        elif kind == 'mdata': self.mail_file = field.strip(); self.mail_data(self.mail_file)
+        elif kind == 'mrun': self.mail_file = field.strip(); self.open_dialog('mout', '')
+        elif kind == 'mout': self.mail_merge(self.mail_file, field.strip())
+        elif kind == 'sortopt': self.sort_opt = field.strip(); self.sort_lines(self.sort_opt)
         elif kind == 'toc':
             f = field.strip()      # 원본은 목차를 모을 곳(저장할 화일)만 만들고 아무 일도 없다 (표시한 항목이 없으면 빈 화일)
             if f:
@@ -2705,8 +2717,8 @@ class Editor(QWidget):
                     d['sel'] = (int(t) - 1) % PHRASE_N
                     if kind == 'phr_run' and self.phrases[d['sel']]: return self.close_dialog(True)
             return self.redraw()
-        if kind in ('tocm', 'special', 'hf_sel', 'hf_spec'):
-            n = 2 if kind == 'hf_spec' else 3
+        if kind in ('tocm', 'special', 'hf_sel', 'hf_spec', 'mmenu'):
+            n = 2 if kind in ('hf_spec', 'mmenu') else 3
             if k == Qt.Key_Up: d['sel'] = (d['sel'] - 1) % n
             elif k == Qt.Key_Down: d['sel'] = (d['sel'] + 1) % n
             elif ret: return self.close_dialog(True)
@@ -3180,7 +3192,7 @@ class Editor(QWidget):
         if kind not in DLG: return
         bx0, by0, bx1, by1 = DLG[kind][0]
         if not (bx0 <= x <= bx1 and by0 <= y <= by1): return
-        rows = {'phr_reg': (68, PHRASE_N), 'phr_run': (68, PHRASE_N), 'special': (68, 3), 'hf_sel': (68, 3), 'hf_spec': (68, 2), 'font': (38, len(FONT_ITEMS)), 'para': (70, len(PARA_ITEMS)), 'tocm': (68, 3), 'line': (68, LN.STYLES), 'chars': (68, len(CHARS_ITEMS)), 'print': (68, len(PRINT_ITEMS))}
+        rows = {'phr_reg': (68, PHRASE_N), 'phr_run': (68, PHRASE_N), 'special': (68, 3), 'hf_sel': (68, 3), 'hf_spec': (68, 2), 'mmenu': (68, 2), 'font': (38, len(FONT_ITEMS)), 'para': (70, len(PARA_ITEMS)), 'tocm': (68, 3), 'line': (68, LN.STYLES), 'chars': (68, len(CHARS_ITEMS)), 'print': (68, len(PRINT_ITEMS))}
         if kind in rows:
             top, n = rows[kind]; i = (y - top) // 16
             if y >= top and 0 <= i < n: d['sel'] = i; return self.dialog_key(ret, Qt.Key_Return, Qt.NoModifier)
@@ -3269,6 +3281,71 @@ class Editor(QWidget):
             del par[c:]; self.paras[p+1:p+1] = [pp, rest]; q = p + 2
         if q >= len(self.paras): self.paras.append(Para())
         self.cur = (q, 0); self.relayout(); self.scroll_to_cursor(); self.blink = True; self.redraw()
+    # ----- 메일 머지와 소트 (원본 화면과 설명을 못 구해, 쓰던 분의 기억에 맞춘 것) -----
+    def mail_path(self, f, must_exist):
+        if not f: return None
+        if must_exist: return self.find_file(f)
+        if '.' not in os.path.basename(f): f += EXT
+        return f if os.path.isabs(f) else os.path.join(self.dir, f)
+    def mail_data(self, f):
+        """데이터 화일 만들기: 화면을 나누어 새 창에 데이터 화일을 읽어 오거나(없으면 빈 창) 쓰게 한다. 저장은 평소처럼"""
+        if self.wins: return self.show_msg(['화면을 나눈 상태에서는 쓸 수 없습니다', '(Alt-W로 화면을 닫으세요)'])
+        path = self.mail_path(f, True) or self.mail_path(f, False)
+        paras = None
+        if path and os.path.exists(path):
+            try: paras = self.file_paras(path)[0]
+            except Exception as e: return self.show_msg(['파일을 읽을 수 없습니다', str(e)[:50]])
+        self.split('h')
+        if path: self.path = path
+        if paras: self.paras = [Para(p) for p in paras] or [Para()]; self.cur = (0, 0)
+        self.relayout(); self.clean_sig = self.doc_sig(); self.redraw()
+    def mail_records(self, path):
+        """데이터 화일: 첫 줄은 필드 수, 그 뒤로 한 줄에 필드 하나씩. 돌려주는 값: (필드 수, 레코드들)"""
+        paras = self.file_paras(path)[0]
+        lines = [''.join(str(c) for c in p if c not in MARK_IDX and c != PB).rstrip() for p in paras if not p.auto]
+        while lines and not lines[-1]: lines.pop()
+        if not lines or not lines[0].strip().isdigit() or int(lines[0]) < 1: raise ValueError('첫 줄에 필드 수가 없습니다')
+        n = int(lines[0]); body = lines[1:]
+        if len(body) % n: raise ValueError('줄 수가 필드 수 %d로 나누어지지 않습니다' % n)
+        return n, [body[i:i + n] for i in range(0, len(body), n)]
+    def merge_para(self, p, rec):
+        q = self.copy_para(p); s = ''.join(str(c) for c in q)
+        if '{{' not in s or len(s) != len(q): return q
+        out = []; i = 0
+        for m in re.finditer(r'\{\{(\d+)\}\}', s):
+            out += q[i:m.start()]; c0 = q[m.start()]; n = int(m.group(1))
+            out += [ac(x, at(c0), fo(c0)) for x in (rec[n - 1] if 1 <= n <= len(rec) else m.group(0))]; i = m.end()
+        out += q[i:]; q[:] = out
+        return q
+    def mail_merge(self, df, of):
+        """메일 머지: 지금 문서(서식)의 {{1}}, {{2}} ... 자리에 데이터 화일의 필드를 넣어, 레코드마다 한 쪽씩 쪽 나눔을 끼워 한 화일로 만든다"""
+        dpath = self.mail_path(df, True)
+        if not dpath: return self.show_msg(['화일을 찾을 수 없습니다', df])
+        opath = self.mail_path(of, False)
+        if not opath: return
+        try: n, recs = self.mail_records(dpath)
+        except Exception as e: return self.show_msg(['데이터 화일을 읽을 수 없습니다', str(e)[:50]])
+        form = self.clean_paras()
+        if not re.search(r'\{\{\d+\}\}', '\n'.join(''.join(str(c) for c in p) for p in form)): return self.show_msg(['서식에 {{1}} 같은 표시가 없습니다'])
+        if not recs: return self.show_msg(['데이터가 없습니다'])
+        out = []
+        for k, rec in enumerate(recs):
+            if k and not (out and len(out[-1]) == 1 and out[-1][0] == PB): out.append(Para([ac(PB)]))
+            out += [self.merge_para(p, rec) for p in form]
+        try: write_r89wp(opath, out, self.remarks, self.paper, self.margin, self.tabs, self.custom, self.hf)
+        except OSError as e: return self.show_msg(['만들 수 없습니다', str(e)[:40]])
+        self.show_msg(['메일 머지를 마쳤습니다', '%d장을 %s에 담았습니다' % (len(recs), os.path.basename(opath))])
+    def sort_lines(self, opt):
+        """소트: 도스 SORT처럼 줄(문단) 단위로 정렬한다. 선택사항 R = 거꾸로, +n = n번째 글자부터 비교. 블록이 있으면 그 줄들만, 없으면 문서 전체"""
+        rest = re.sub(r'[Rr]|\+\d+', '', opt.replace('/', ' ')).replace(',', ' ').strip()
+        if rest: return self.show_msg(['알 수 없는 선택사항입니다', rest[:30]])
+        rev = bool(re.search(r'[Rr]', opt)); m = re.search(r'\+(\d+)', opt); col = max(int(m.group(1)) - 1, 0) if m else 0
+        self.commit(); self.unpaginate()
+        r = self.sel_range(); lo, hi = (r[0][0], r[1][0] - (1 if r[1][1] == 0 and r[1][0] > r[0][0] else 0)) if r else (0, len(self.paras) - 1)
+        key = lambda p: ''.join(str(c) for c in p if c not in MARK_IDX)[col:].upper()      # 도스 SORT는 대소문자를 가리지 않는다
+        self.snap_op(); self.anchor = None
+        self.paras[lo:hi + 1] = sorted(self.paras[lo:hi + 1], key=key, reverse=rev)
+        self.cur = (lo, 0); self.want = 0; self.relayout(); self.scroll_to_cursor(); self.redraw()
     def block_read(self, f):
         """블록 읽기: 화일을 읽어 커서 자리에 끼워 넣는다 (목차 만들기로 만든 화일 등)"""
         if not f or '*' in f or '?' in f:
@@ -3529,6 +3606,8 @@ class Editor(QWidget):
         elif act == 'toc':
             if self.is_dirty(): self.after = 'toc'; self.quit_ask = True; self.redraw()      # 목록 파일은 문서와 같은 폴더에 만드니, 저장 안 한 문서는 먼저 저장할지 묻는다
             else: self.open_dialog('tocm')
+        elif act == 'mail': self.open_dialog('mmenu')
+        elif act == 'sort': self.open_dialog('sortopt', self.sort_opt)
         elif act == 'special': self.open_dialog('hf_spec' if (self.hfe and self.hfe['which'] != 'P') else 'special')
         elif act in ('hdr', 'ftr', 'fn'):
             w = {'hdr': 'H', 'ftr': 'F', 'fn': 'N'}[act]; was = self.hfe and self.hfe['which']
