@@ -19,3 +19,6 @@ USER2.PFT
 
 # 우리가 작성한 파일이지만 이 폴더에 둔다
 hanja_ko.txt
+
+# 직결글꼴 출처: http://moogi.new21.org/story15.htm
+direct.ttf
