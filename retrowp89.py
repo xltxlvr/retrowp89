@@ -37,6 +37,7 @@ import retrowp89_zen as Z
 import retrowp89_line as LN
 import retrowp89_pft as PFTF
 import retrowp89_dj as DJF
+import retrowp89_oes as OESM
 import retrowp89_kbd as K
 EXT_U2C = {c: 127 + i for i, c in enumerate(K.EXT_LATIN)}     # 영문 확장 글자 -> 글자 코드 (반각, ASCII.SFT 글리프)
 def islat(ch): return ord(ch) < 0x80 or ch in EXT_U2C           # 영문 낱말을 이루는 글자
@@ -139,8 +140,9 @@ def calc_eval(s):
     return str(v) if isinstance(v, int) else ('%.10g' % v)
 JA_POP = [('Hiragana', ''), ('Katakana', '')]      # 원본에는 한글 자판으로 쓰는 '일어 히라가나/카타카나'도 있으나 생략
 CHARS_ITEMS = ['한글', '영문', '일어', '전각문자', '반각문자']
-HKB = ['2벌식', '3벌식', '고어', '3벌식 #2', '로마자', '직결']          # [문자]-[한글]에 있는 자판 (원본 화면). 쓸 수 있는 것만 진하게 (나머지는 흐리게)
-HKB_ON = (0, 1, 2, 5)                                              # 고어는 자판배열 화면만 볼 수 있고 글자는 아직 칠 수 없다
+HKB = ['2벌식', '3벌식', '고어', '3벌식 #2', '로마자', '직결', '최현배풀어쓰기']          # [문자]-[한글]에 있는 자판 (원본 화면). 쓸 수 있는 것만 진하게 (나머지는 흐리게)
+HKB_ON = (0, 1, 2, 5)        # 6(최현배풀어쓰기)은 글꼴(CMUOSerif*.otf)이 자원 폴더에 있을 때만 켠다
+#                                             # 고어는 자판배열 화면만 볼 수 있고 글자는 아직 칠 수 없다
 EKB = ['미국', '드보락', '프랑스', '독일', '영국', '덴마크', '스웨덴', '이탈리아', '스페인', '노르웨이', '덴마크2', '스페인2', '라틴']
 EKB_ON = (0, 1, 2, 3, 8)
 HKB_POP = [('한글 ' + n, '') for n in HKB]
@@ -152,7 +154,7 @@ TOC_ITEMS = [('목   차', 248), ('표  목차', 248), ('그림 목차', 240)]  
 ZEN_POP = [('전각 ' + n, '') for n in Z.ZEN_NAMES]
 HALF_POP = [('반각 ' + n, '') for n in Z.HALF_NAMES]
 ALL_TAB = {**{'전각 ' + k: v for k, v in Z.ZEN_TAB.items()}, **{'반각 ' + k: v for k, v in Z.HALF_TAB.items()}}
-KBD_TAB = {**ALL_TAB, '영문 미국': Z.US_TAB, '한글 2벌식': Z.KO_TAB, '한글 3벌식': K.S3_TAB, '한글 직결 390': K.GJ_TAB, '한글 직결 2to3': Z.KO_TAB, '한글 고어': K.GO_TAB, '영문 드보락': K.DV_TAB, '영문 프랑스': K.FR_TAB, '영문 독일': K.DE_TAB, '영문 스페인': K.ES_TAB}      # [자판배열] 화면에 그릴 수 있는 자판      # 자판 이름 -> 글쇠별 (Shift, 보통)
+KBD_TAB = {**ALL_TAB, '영문 미국': Z.US_TAB, '한글 2벌식': Z.KO_TAB, '한글 3벌식': K.S3_TAB, '한글 직결 390': K.GJ_TAB, '한글 직결 2to3': Z.KO_TAB, '한글 최현배풀어쓰기': Z.KO_TAB, '한글 고어': K.GO_TAB, '영문 드보락': K.DV_TAB, '영문 프랑스': K.FR_TAB, '영문 독일': K.DE_TAB, '영문 스페인': K.ES_TAB}      # [자판배열] 화면에 그릴 수 있는 자판      # 자판 이름 -> 글쇠별 (Shift, 보통)
 def _dj_rev():
     sh = dict(zip("`1234567890-=\\[];',./", '~!@#$%^&*()_+|{}:"<>?'))
     rev = {}
@@ -193,6 +195,19 @@ def dj_text(ch):
         k = DJ_REV.get('j:' + jong)
         if k is None: return c
         out += k
+    return out
+def oes_pre(par):
+    """풀어쓰기로 친 낱자 이어짐을 한글 음절로 합친 문단 (내보내기용). 글자 모양은 첫 낱자를 따른다"""
+    if not any(fo(c) & OES for c in par): return par
+    out = []; i = 0; n = len(par)
+    while i < n:
+        if not fo(par[i]) & OES: out.append(par[i]); i += 1; continue
+        j = i
+        while j < n and fo(par[j]) & OES: j += 1
+        k = i
+        for t, cnt in OESM.compose(''.join(str(c) for c in par[i:j])):
+            out.append(ac(t, at(par[k]), fo(par[k]) & ~MODEF)); k += cnt
+        i = j
     return out
 def ctext(ch): return dj_text(ch) if fo(ch) & DJ else str(ch)
 SHIFT_OF = dict(zip('~!@#$%^&*()_+{}|:"<>?', '`1234567890-=[]\\;\'' + ',./'))
@@ -360,7 +375,10 @@ def shape_fx(m, a, px=1, py=1):
         r = ImageChops.lighter(r, ImageChops.subtract(ImageChops.lighter(sh(g, 0, py), sh(g, px, py)), g))
     base = r
     return base
+OES = 0x200; OESC = 0x400; OESI = 0x800     # OESI: 모음 앞의 ㅇ(초성 ㅇ)은 입력은 받되 그리지 않는다 (자리를 차지하지 않음. 배치 때 앞뒤 글자를 보고 정한다)
+#     # 글꼴 값의 '최현배 풀어쓰기' 표지(자모 낱자 한 칸)와 그 가운데 대문자 표지. 화면 글꼴은 CMUOSerif, 내보낼 때는 음절로 합친다
 DJ = 0x100        # 글꼴 값의 '직결' 표지: 한글 직결 자판으로 친 한글 글자. 화면과 문서에는 한글로 있고 내보낼 때만 직결 글쇠(ASCII)가 된다
+MODEF = DJ | OES | OESC | OESI
 def fo(ch): return getattr(ch, 'f', 0)      # 글꼴: 아래 4비트 = 한글 글꼴(0 명조, 1 고딕, 2 샘물), 윗 비트 = 영문 벌(0 고딕, 1 윗첨자, 2 아래첨자, 3 이탤릭, 4 필기체)
 def _mk_roma():
     R = {}
@@ -435,7 +453,7 @@ def md_style(ch):
 def md_par(par, fn=None):
     """fn: 각주 표식 글자 -> 각주 이름(1, 2, ...). 있으면 그 자리에 [^이름]을 넣는다"""
     runs = []
-    for ch in par:
+    for ch in oes_pre(par):
         if fn is not None and 0xF700 <= ord(ch) < 0xF800 and ch in fn:
             runs.append([None, '[^%s]' % fn[ch]]); continue      # 정의형 마크다운 각주의 참조
         if ch in MARK_IDX or ch == FNNO or pic_id(ch) is not None: continue        # 표식은 내보내지 않는다 (각주 안의 '각주 번호'도 마크다운이 매기므로 버린다)
@@ -689,7 +707,17 @@ def is_ctl(ch):
     k = hf_kind(ch)
     return False if (k and k[0] == 'N') else (HIDE_TOC_MARKS or k is not None)      # 각주 표식 '주)'는 표식 보이기와 상관없이 늘 보인다      # 조판 문자 (편집창 안의 쪽 번호 표식은 글의 일부라 해당 없음)
 def cwidth(ch): return 0 if (not MARKS_ON and is_ctl(ch)) else FN_W if 0xF700 <= ord(ch) < 0xF800 else 1 if ord(ch) < 0x80 or ch in EXT_U2C or ch == FNNO or PIC0 <= ord(ch) < PIC0 + 128 or ch in HALF or ch in MARK_IDX or hidx(ch) is not None or LN.lidx(ch) is not None or 0xFA00 <= ord(ch) < 0xFE00 else 2
-def cw_of(ch): return cwidth(ch) * (2 if at(ch) & A_WIDE else 1)
+def cw_of(ch):
+    f = fo(ch)
+    return 0 if f & OESI else (1 if f & OES else cwidth(ch)) * (2 if at(ch) & A_WIDE else 1)
+def oes_mark(par):
+    """최현배 풀어쓰기: 모음 바로 앞의 ㅇ(초성 ㅇ)에 '그리지 않음' 표지를 달고, 아니게 되면 뗀다"""
+    if 'ㅇ' not in par: return
+    for i, ch in enumerate(par):
+        f = fo(ch)
+        if f & OES and ch == 'ㅇ':
+            h = i + 1 < len(par) and bool(fo(par[i + 1]) & OES) and str(par[i + 1]) in OESM.VOWS
+            if bool(f & OESI) != h: par[i] = ac(str(ch), at(ch), f ^ OESI)
 
 ALIGN_MODE = {'보통': ('mix', False), '왼쪽': ('word', False), '오른쪽': ('word', False), '가운데': ('word', False),
               '영문': ('word', True), '한글': ('char', True), '혼합': ('mix', True)}     # (줄 바꿈 단위, 양쪽 맞춤)
@@ -733,6 +761,12 @@ def wrap_ranges(par, avail, first_avail, mode='mix'):
     return res
 
 # ---------- 그리기 ----------
+def squeeze16(bits):
+    """16 x 16 점 글자(비트 정수)를 가로 8점으로 줄인다"""
+    rows = [[(bits >> (255 - r * 16 - c)) & 1 for c in range(16)] for r in range(16)]; v = 0
+    for r in rows:
+        for c in range(8): v = (v << 1) | (1 if r[2 * c] + r[2 * c + 1] else 0)
+    return v
 class Canvas:
     def __init__(self, fonts, hanja):
         self.f, self.hanja = fonts, hanja
@@ -785,6 +819,10 @@ class Canvas:
         if fnt & DJ and getattr(f, 'dj', None) and (0xAC00 <= o <= 0xD7A3 or 0x3131 <= o <= 0x3163):
             ks = dj_text(ch)
             if ks != ch: r = (f.dj.bits(ks), 16); self.gcache[key] = r; return r
+        if fnt & OES and OESM.is_jamo(ch):                     # 최현배 풀어쓰기: 낱자 한 칸(반각). 글꼴이 없으면 한글 호환 자모를 반으로 찌그러뜨려 보인다
+            if getattr(f, 'oes', None): r = (f.oes.bits(ch, bool(fnt & OESC)), 8)
+            else: r = (squeeze16(self.glyph(ch, fnt & 0xFF)[0]), 8)
+            self.gcache[key] = r; return r
         if o < 0x80: r = (f.ascii(ch, fe) if o >= 0x20 else 0, 8)
         elif ch in EXT_U2C: r = (f.ascii(chr(EXT_U2C[ch]), fe), 8)
         elif ch == FNNO: r = (f.ascii('?', 0), 8)
@@ -820,6 +858,7 @@ class Canvas:
         if x1 > x0 and y1 > y0: self.im.paste(color, (x0, y0, x1, y1))
     def cell(self, x, y, ch, a=0, inv=False, dim=False, raw=None, fnt=0):
         """글자 하나를 그린다. 속성(진하게·밑줄·확대·음영·역상)을 반영. 폭(픽셀)을 돌려준다."""
+        if fnt & OESI: return 0
         if not MARKS_ON and is_ctl(ch): return 0
         bits, w = raw or self.glyph(ch, fnt)
         sx = 2 if a & A_WIDE else 1; sy = 2 if a & A_TALL else 1
@@ -889,6 +928,7 @@ class PrintCanvas(Canvas):
         if fnt & DJ and getattr(self.f, 'dj', None) and (0xAC00 <= o <= 0xD7A3 or 0x3131 <= o <= 0x3163):
             ks = dj_text(ch)
             if ks != ch: m = self.f.dj.mask(ks, cw, 24)
+        if fnt & OES and OESM.is_jamo(ch) and getattr(self.f, 'oes', None): m = self.f.oes.mask(ch, bool(fnt & OESC), cw, 24)
         if self.pft and not special and m is None:
             pm = self.pft.mask(ch, fnt & 15, (fnt >> 4) & 15)
             if pm is not None:
@@ -902,6 +942,7 @@ class PrintCanvas(Canvas):
         self.hm[key] = m; return m
     def cell(self, x, y, ch, a=0, inv=False, dim=False, raw=None, fnt=0):
         if not MARKS_ON and is_ctl(ch): return 0
+        if fnt & OESI: return 0
         bits, w = raw or self.glyph(ch, fnt)
         sx = 2 if a & A_WIDE else 1; sy = 2 if a & A_TALL else 1
         cw = w * sx; X, Y = self.X(x), self.Y(y); DW, DH = cw * 7 // 4, 24 * sy
@@ -1053,7 +1094,7 @@ class Editor(QWidget):
         """hwpdir: 글꼴·도움말 등 자원 폴더, docdir: 문서를 읽고 쓰는 폴더 (기본은 실행한 폴더)"""
         super().__init__()
         self.res, self.dir, self.scale = hwpdir, docdir or os.getcwd(), scale
-        fonts = R.Fonts(hwpdir); fonts.dj = DJF.find_dj(hwpdir)      # 직결 글꼴(direct.ttf): 있으면 직결 한글을 이것으로 그린다
+        fonts = R.Fonts(hwpdir); fonts.dj = DJF.find_dj(hwpdir); fonts.oes = OESM.find_oes(hwpdir)      # 직결 글꼴(direct.ttf): 있으면 직결 한글을 이것으로 그린다
         hp = os.path.join(hwpdir, 'HANJA.SFT')
         hanja = R.load_sft(hp)[0] if os.path.exists(hp) else None
         self.cv = Canvas(fonts, hanja)
@@ -1218,7 +1259,7 @@ class Editor(QWidget):
             try: write_md(os.path.splitext(path)[0] + '.md', self.clean_paras(), self.remarks, self.hf); self.md_ok = True      # 저장할 때마다 같은 이름의 .md도 함께 만든다
             except OSError: self.md_ok = False
             self.clean_sig = self.doc_sig(); return
-        txt = '\n'.join(''.join('' if (c in MARK_IDX or pic_id(c) is not None) else (old_nfd(c) or '?') if c in REV else ctext(c).translate(PUL_MAP) for c in p) for p in self.clean_paras())
+        txt = '\n'.join(''.join('' if (c in MARK_IDX or pic_id(c) is not None) else (old_nfd(c) or '?') if c in REV else ctext(c).translate(PUL_MAP) for c in oes_pre(p)) for p in self.clean_paras())
         open(path, 'w', encoding='utf-8').write(txt); self.path = path; self.dir = os.path.dirname(os.path.abspath(path)); self.clean_sig = self.doc_sig()
 
     # ----- 배치 -----
@@ -1252,6 +1293,7 @@ class Editor(QWidget):
         return (pi, 0, 1, x0, rows * 16 + caph, sp + capsp), info
     def layout_of(self, paras, hf=None):
         """문단 목록을 줄로 나눈다 -> (줄 목록, 공백에 나눠 줄 칸). 본문이면 그림 박스의 자리(self.picinfo)도 정한다"""
+        for _p in paras: oes_mark(_p)
         lines = []; xtra = {}; mine = paras is self.paras; pics = {}
         if hf is None and mine: hf = self.hf
         for pi, par in enumerate(paras):
@@ -1609,7 +1651,7 @@ class Editor(QWidget):
         if r or c < len(par) and c == 0: ch = par[c]
         elif c > 0: ch = par[c - 1]
         else: ch = None
-        self.cf_clip = (at(ch), fo(ch) & ~DJ) if ch is not None else (self.cur_attr, self.cur_font); self.redraw()
+        self.cf_clip = (at(ch), fo(ch) & ~MODEF) if ch is not None else (self.cur_attr, self.cur_font); self.redraw()
     def cf_apply(self):
         """글자 모양 적용: 블록이 있으면 블록의 글자에, 없으면 이어서 칠 글자에"""
         if self.cf_clip is None: return self.show_msg(['복사해 둔 글자 모양이 없습니다'])
@@ -1632,7 +1674,7 @@ class Editor(QWidget):
             elif txt: self.insert_pieces(self.text_pieces(txt))
         elif r:
             if op in ('cut', 'copy'):
-                self.clip = self.extract(*r); self.clip_text = '\n'.join(''.join(ctext(c) for c in pc) for pc in self.clip).translate(LN.MD_MAP)
+                self.clip = self.extract(*r); self.clip_text = '\n'.join(''.join(ctext(c) for c in oes_pre(pc)) for pc in self.clip).translate(LN.MD_MAP)
                 cb.setText(self.clip_text)                                                      # 시스템 클립보드에는 글자만
             if op in ('cut', 'delblock'): self.snap_op(); self.remove(*r)
         self.anchor = None
@@ -1774,6 +1816,7 @@ class Editor(QWidget):
             for i in range(s, e):
                 ch = par[i]; a = at(ch)
                 inv = bool(sel and sel[0] <= (pi, i) < sel[1])
+                if fo(ch) & OESI: continue                      # 초성 ㅇ은 그리지 않는다
                 cur = show_cursor and self.blink and (pi, i) == (p, c)
                 if ch == PB:
                     for xx in range(g['x0'], g['x0'] + g['wc'] * 8, 2): cv.rect(xx, y + h - 1, xx + 1, y + h, FG)
@@ -2011,7 +2054,7 @@ class Editor(QWidget):
         if g is None:                      # 자판에 빈 칸이면 보통 글자 그대로 (전각 상태에서는 전각 모양으로)
             self.put(zchar(ord(t[0]) - 0x20) if full else t[0]); return True
         self.put(g if isinstance(g, str) else zchar(g) if full else hchar(g)); return True
-    def kb_label(self): return '한글 ' + HKB[self.hkb] + (' ' + GJ_MODES[self.gjm] if self.hkb == 5 else '') if self.hangul else '영문 ' + EKB[self.ekb]
+    def kb_label(self): return '한글 ' + ('풀어쓰기' if self.hkb == 6 else HKB[self.hkb]) + (' ' + GJ_MODES[self.gjm] if self.hkb == 5 else '') if self.hangul else '영문 ' + EKB[self.ekb]
     def draw_kbd(self):
         """[한]-[자판배열]: 지금 자판의 글쇠 배치 (칸마다 윗줄 = Shift, 아랫줄 = 보통 글자)"""
         cv = self.cv; tab = KBD_TAB[self.kbd]; f = cv.f; full = self.kbd.startswith('전각'); ko = self.kbd in ('한글 2벌식', '한글 3벌식', '한글 고어', '한글 직결 390', '한글 직결 2to3')
@@ -2060,7 +2103,7 @@ class Editor(QWidget):
                 par = ps[pi]; col = x0
                 for k, ch in enumerate(par[s_:e]):
                     w = cw_of(ch)
-                    if ch != ' ' and ch not in MARK_IDX and ch != PB: cv.mini(11 + int(col * 3.69), y, ch, at(ch), w, fo(ch))
+                    if ch != ' ' and ch not in MARK_IDX and ch != PB and not fo(ch) & OESI: cv.mini(11 + int(col * 3.69), y, ch, at(ch), w, fo(ch))
                     elif occ and (pi, s_ + k) in occ:                  # 본문의 각주 표식 자리: 번호(없으면 별표)를 윗첨자로
                         lab = self.fn_label(occ[(pi, s_ + k)][1])
                         for j, d in enumerate(lab): cv.mini(11 + int((col + j) * 3.69), y, ac(d, 0, 0x10), 0, 1, 0x10)
@@ -2117,15 +2160,20 @@ class Editor(QWidget):
         self.paint_scrollbar(qp)
 
     # ----- 편집 연산 -----
-    def put(self, ch):
+    def put(self, ch, extra=0):
         p, c = self.cur; par = self.paras[p]
-        ch = ac(ch, self.cur_attr, (self.cur_font & ~DJ) | (DJ if (self.hangul and self.hkb == 5 and (0xAC00 <= ord(ch[0]) <= 0xD7A3 or 0x3131 <= ord(ch[0]) <= 0x3163)) else 0))
+        ch = ac(ch, self.cur_attr, (self.cur_font & ~MODEF) | (DJ if (self.hangul and self.hkb == 5 and (0xAC00 <= ord(ch[0]) <= 0xD7A3 or 0x3131 <= ord(ch[0]) <= 0x3163)) else 0) | ((OES | extra) if (self.hangul and self.hkb == 6 and OESM.is_jamo(ch[0])) else 0))
         old = par[c] if (not self.insert and c < len(par)) else None
         ents = self.last_op[1] if self.last_op and self.last_op[0] == 'type' else []
         self.set_op(('type', ents + [(p, c, old)]))                  # 원상복구가 한 글자씩 되돌릴 수 있게 기록
         if not self.insert and c < len(par): par[c] = ch
         else: par.insert(c, ch)
         self.cur = (p, c+1)
+    def oes_key(self, L, cap):
+        """최현배 풀어쓰기: 2벌식 글쇠 자리의 자모를 낱자 하나씩 쓴다 (ㅐ -> ㅏㅣ). 영어처럼 문장 첫머리·고유명사 첫 글자를 대문자로 쓰는 표기라서
+        Shift는 대문자다 (원래 풀어쓰기에 없는 쌍자음·ㅒㅖ 글쇠는 없다. ㄲ은 ㄱㄱ, ㅒ는 ㅑㅣ로 친다)"""
+        self.commit()
+        for i, jm in enumerate(OESM.SEQ.get(KEY2[L], KEY2[L])): self.put(jm, OESC if cap and i == 0 else 0)
     def commit(self):
         self.comp = None; self.flush_roma()
         if not getattr(self, '_t23_feed', False): self.t23 = []; self.t23_n = 0
@@ -2899,7 +2947,7 @@ class Editor(QWidget):
                             self.open_pop([(n, '') for n in GJ_MODES], 80 + 2 + 16 * 5, 400, 480, cb2, cur=GJ_MODES[self.gjm])
                             d['pop']['under'] = parent; return
                         self.hkb = j; self.hangul = True; self.ja = None; self.zen = None; self.go_warned = False; self.commit(); self.close_dialog(False)
-                    self.open_pop(HKB_POP, 80, 305, 438, cb, cur='한글 ' + HKB[self.hkb], on=HKB_ON)
+                    self.open_pop(HKB_POP, 80, 273, 438, cb, cur='한글 ' + HKB[self.hkb], on=HKB_ON + ((6,) if getattr(self.cv.f, 'oes', None) else ()))
                     parent = d['pop']
                 elif d['sel'] == 1:
                     def cb(j): self.ekb = j; self.hangul = False; self.ja = None; self.zen = None; self.close_dialog(False)
@@ -3543,7 +3591,7 @@ class Editor(QWidget):
         path = f if os.path.isabs(f) else os.path.join(self.dir, f)
         paras = [Para(x) for x in self.extract(*r)]
         try:
-            if path.lower().endswith('.txt'): open(path, 'w', encoding='utf-8').write('\n'.join(''.join('' if c in MARK_IDX else (old_nfd(c) or '?') if c in REV else ctext(c).translate(PUL_MAP) for c in p) for p in paras))
+            if path.lower().endswith('.txt'): open(path, 'w', encoding='utf-8').write('\n'.join(''.join('' if c in MARK_IDX else (old_nfd(c) or '?') if c in REV else ctext(c).translate(PUL_MAP) for c in oes_pre(p)) for p in paras))
             else: write_r89wp(path, paras, '', self.paper, self.margin, self.tabs, self.custom)
         except OSError as e: return self.show_msg(['만들 수 없습니다', str(e)[:40]])
         self.show_msg(['블록을 저장했습니다'])
@@ -3575,7 +3623,7 @@ class Editor(QWidget):
     def sync_attr(self):
         """커서를 옮기면 이어서 칠 글자의 모양은 커서 바로 앞 글자를 따른다 (줄 맨 앞이면 보통 모양)"""
         p, c = self.cur; par = self.paras[p]
-        self.cur_attr = at(par[c-1]) if c > 0 else 0; self.cur_font = fo(par[c-1]) & ~DJ if c > 0 else 0
+        self.cur_attr = at(par[c-1]) if c > 0 else 0; self.cur_font = fo(par[c-1]) & ~MODEF if c > 0 else 0
     def focusNextPrevChild(self, nxt): return False        # Tab 키를 초점 이동에 빼앗기지 않고 직접 받는다
     def tab_gap(self, col):
         """이 칸에서 다음 탭 위치까지 채울 칸 수 (다음 탭이 없으면 0)"""
@@ -3633,6 +3681,11 @@ class Editor(QWidget):
                 if ctrl: self.cur = (len(self.paras)-1, len(self.paras[-1]))
                 elif shift: self.page_move(1)
                 else: self.move_line(VIS); keep_want = True
+            p, c = self.cur; par = self.paras[p]                      # 그리지 않는 초성 ㅇ 위에는 커서를 두지 않는다
+            if c < len(par) and fo(par[c]) & OESI:
+                while 0 < c < len(par) and fo(par[c]) & OESI and k == Qt.Key_Left: c -= 1
+                while c < len(par) and fo(par[c]) & OESI and k != Qt.Key_Left: c += 1
+                self.cur = (p, c)
             if not keep_want: self.want = self.col_of(self.cur_line(), self.cur[1])
             self.sync_attr()
             return
@@ -3657,6 +3710,7 @@ class Editor(QWidget):
         elif self.hangul and (self.hkb == 1 or (self.hkb == 5 and self.gjm == 0)) and self.s3_key(ev, k, shift): pass
         elif self.hangul and self.hkb == 5 and self.gjm == 1 and Qt.Key_A <= k <= Qt.Key_Z:
             L = chr(k); self.t23_key(KEY2_SHIFT[L] if shift and L in KEY2_SHIFT else KEY2[L])
+        elif self.hangul and self.hkb == 6 and Qt.Key_A <= k <= Qt.Key_Z: self.oes_key(chr(k), shift)
         elif self.hangul and self.hkb == 2 and self.go_key(ev, k): pass
         elif not self.hangul and self.ekb in EN_TABS and self.en_key(ev, k): pass
         elif self.hangul and self.hkb == 0 and Qt.Key_A <= k <= Qt.Key_Z:

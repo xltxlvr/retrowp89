@@ -22,3 +22,6 @@ hanja_ko.txt
 
 # 직결글꼴 출처: http://moogi.new21.org/story15.htm
 direct.ttf
+
+# 외솔 풀어쓰기 폰트. 출처: https://github.com/Tzetachi/Computer-Modern-Unicode-Oesol
+CMUOSerif-Roman.otf

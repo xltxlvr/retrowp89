@@ -53,7 +53,7 @@ def make_icns():
 OPTIONS = {
     'argv_emulation': False,                          # Qt와 함께 쓰면 문제가 되므로 끈다
     'iconfile': make_icns(),
-    'includes': ['retrowp89_render', 'retrowp89_zen', 'retrowp89_line', 'retrowp89_help', 'retrowp89_pft', 'retrowp89_kbd', 'retrowp89_dj',
+    'includes': ['retrowp89_render', 'retrowp89_zen', 'retrowp89_line', 'retrowp89_help', 'retrowp89_pft', 'retrowp89_kbd', 'retrowp89_dj', 'retrowp89_oes',
                  'PIL.Image', 'PIL.ImageDraw', 'PIL.ImageOps'],
     'excludes': ['tkinter', 'unittest', 'pydoc'],
     'plist': {
