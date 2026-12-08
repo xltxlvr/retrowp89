@@ -375,10 +375,10 @@ def shape_fx(m, a, px=1, py=1):
         r = ImageChops.lighter(r, ImageChops.subtract(ImageChops.lighter(sh(g, 0, py), sh(g, px, py)), g))
     base = r
     return base
-OES = 0x200; OESC = 0x400; OESI = 0x800     # OESI: 모음 앞의 ㅇ(초성 ㅇ)은 입력은 받되 그리지 않는다 (자리를 차지하지 않음. 배치 때 앞뒤 글자를 보고 정한다)
+OES = 0x200; OESC = 0x400; OESS = 0x2000; OESD = 0x1000; OESI = 0x800     # OESI: 모음 앞의 ㅇ(초성 ㅇ)은 입력은 받되 그리지 않는다 (자리를 차지하지 않음. 배치 때 앞뒤 글자를 보고 정한다)
 #     # 글꼴 값의 '최현배 풀어쓰기' 표지(자모 낱자 한 칸)와 그 가운데 대문자 표지. 화면 글꼴은 CMUOSerif, 내보낼 때는 음절로 합친다
 DJ = 0x100        # 글꼴 값의 '직결' 표지: 한글 직결 자판으로 친 한글 글자. 화면과 문서에는 한글로 있고 내보낼 때만 직결 글쇠(ASCII)가 된다
-MODEF = DJ | OES | OESC | OESI
+MODEF = DJ | OES | OESC | OESI | OESD | OESS
 def fo(ch): return getattr(ch, 'f', 0)      # 글꼴: 아래 4비트 = 한글 글꼴(0 명조, 1 고딕, 2 샘물), 윗 비트 = 영문 벌(0 고딕, 1 윗첨자, 2 아래첨자, 3 이탤릭, 4 필기체)
 def _mk_roma():
     R = {}
@@ -710,14 +710,21 @@ def cwidth(ch): return 0 if (not MARKS_ON and is_ctl(ch)) else FN_W if 0xF700 <=
 def cw_of(ch):
     f = fo(ch)
     return 0 if f & OESI else (1 if f & OES else cwidth(ch)) * (2 if at(ch) & A_WIDE else 1)
+def oes_var(fnt): return 'd' if fnt & OESD else 's' if fnt & OESS else ''
+OES_SHORT_NEXT = {'ㅗ': 'ㅏ', 'ㅜ': 'ㅓ', 'ㅡ': 'ㅣ'}      # 뒤 모음과 이어져 ㅘ(ㅙ) ㅝ(ㅞ) ㅢ가 되는 ㅗ ㅜ ㅡ는 짧은 모양으로 그린다
 def oes_mark(par):
-    """최현배 풀어쓰기: 모음 바로 앞의 ㅇ(초성 ㅇ)에 '그리지 않음' 표지를 달고, 아니게 되면 뗀다"""
-    if 'ㅇ' not in par: return
+    """최현배 풀어쓰기에서 앞뒤 글자를 보고 정하는 표지를 단다: 모음 바로 앞의 ㅇ(초성 ㅇ)은 그리지 않고(OESI), ㅏㅑㅓㅕㅗㅜㅡ 바로 뒤의 ㅣ(ㅐ ㅒ ㅔ ㅖ ㅚ ㅟ ㅢ, ㅙ ㅞ)는 딴이(OESD),
+    ㅗㅏ ㅜㅓ ㅡㅣ의 앞 글자는 짧은 모양(OESS)으로 그린다. 사이에 초성 ㅇ이 낀 것(고아 = ㄱㅗㅇㅏ)은 보통 모양이다. 아니게 되면 표지를 뗀다"""
+    if not any(c in par for c in 'ㅇㅣㅗㅜㅡ'): return
     for i, ch in enumerate(par):
         f = fo(ch)
-        if f & OES and ch == 'ㅇ':
-            h = i + 1 < len(par) and bool(fo(par[i + 1]) & OES) and str(par[i + 1]) in OESM.VOWS
-            if bool(f & OESI) != h: par[i] = ac(str(ch), at(ch), f ^ OESI)
+        if not f & OES: continue
+        nx = str(par[i + 1]) if i + 1 < len(par) and fo(par[i + 1]) & OES else ''
+        if ch == 'ㅇ': flag = OESI; h = nx in OESM.VOWS
+        elif ch == 'ㅣ': flag = OESD; h = i > 0 and bool(fo(par[i - 1]) & OES) and str(par[i - 1]) in 'ㅏㅑㅓㅕㅗㅜㅡ'
+        elif ch in OES_SHORT_NEXT: flag = OESS; h = nx == OES_SHORT_NEXT[ch]
+        else: continue
+        if bool(f & flag) != h: par[i] = ac(str(ch), at(ch), f ^ flag)
 
 ALIGN_MODE = {'보통': ('mix', False), '왼쪽': ('word', False), '오른쪽': ('word', False), '가운데': ('word', False),
               '영문': ('word', True), '한글': ('char', True), '혼합': ('mix', True)}     # (줄 바꿈 단위, 양쪽 맞춤)
@@ -820,7 +827,7 @@ class Canvas:
             ks = dj_text(ch)
             if ks != ch: r = (f.dj.bits(ks), 16); self.gcache[key] = r; return r
         if fnt & OES and OESM.is_jamo(ch):                     # 최현배 풀어쓰기: 낱자 한 칸(반각). 글꼴이 없으면 한글 호환 자모를 반으로 찌그러뜨려 보인다
-            if getattr(f, 'oes', None): r = (f.oes.bits(ch, bool(fnt & OESC)), 8)
+            if getattr(f, 'oes', None): r = (f.oes.bits(ch, bool(fnt & OESC), var=oes_var(fnt)), 8)
             else: r = (squeeze16(self.glyph(ch, fnt & 0xFF)[0]), 8)
             self.gcache[key] = r; return r
         if o < 0x80: r = (f.ascii(ch, fe) if o >= 0x20 else 0, 8)
@@ -928,7 +935,7 @@ class PrintCanvas(Canvas):
         if fnt & DJ and getattr(self.f, 'dj', None) and (0xAC00 <= o <= 0xD7A3 or 0x3131 <= o <= 0x3163):
             ks = dj_text(ch)
             if ks != ch: m = self.f.dj.mask(ks, cw, 24)
-        if fnt & OES and OESM.is_jamo(ch) and getattr(self.f, 'oes', None): m = self.f.oes.mask(ch, bool(fnt & OESC), cw, 24)
+        if fnt & OES and OESM.is_jamo(ch) and getattr(self.f, 'oes', None): m = self.f.oes.mask(ch, bool(fnt & OESC), cw, 24, var=oes_var(fnt))
         if self.pft and not special and m is None:
             pm = self.pft.mask(ch, fnt & 15, (fnt >> 4) & 15)
             if pm is not None:

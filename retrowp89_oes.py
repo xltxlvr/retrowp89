@@ -14,8 +14,14 @@ UP_C, UP_V, LO_C, LO_V = 0xE000, 0xE00E, 0xE01D, 0xE02B
 def is_jamo(ch): return len(ch) == 1 and (ch in CONS or ch in VOWS)
 
 
-def pua(ch, cap):
-    """풀어쓰기 자모 하나 -> 글꼴의 코드 (cap이면 대문자)"""
+DAN = {True: 0xE018, False: 0xE035}                    # 딴이(ㅚ ㅟ의 ㅣ): 대문자 U+E018, 소문자 U+E035
+SHORT = {'ㅗ': 0, 'ㅜ': 1, 'ㅡ': 2, 'ㅣ': 3}           # 짧은 ㅗ ㅜ ㅡ ㅣ(뒤 모음과 결합할 때): 대문자 U+E019~E01C, 소문자 U+E036~E039
+
+
+def pua(ch, cap, var=''):
+    """풀어쓰기 자모 하나 -> 글꼴의 코드 (cap이면 대문자). var: 'd' 딴이(ㅣ 대신), 's' 짧은 모양(ㅗ ㅜ ㅡ ㅣ)"""
+    if var == 'd' and ch == 'ㅣ': return DAN[bool(cap)]
+    if var == 's' and ch in SHORT: return (0xE019 if cap else 0xE036) + SHORT[ch]
     if ch in CONS: return (UP_C if cap else LO_C) + CONS.index(ch)
     return (UP_V if cap else LO_V) + VOWS.index(ch)
 
@@ -29,13 +35,13 @@ class OESFont:
         if size not in self.fonts: self.fonts[size] = ImageFont.truetype(self.path, size)
         return self.fonts[size]
 
-    def mask(self, ch, cap, w, h, thr=110):
+    def mask(self, ch, cap, w, h, thr=110, var=''):
         """자모 하나를 가로 w, 세로 h 점의 'L' 그림으로. 글자 크기는 높이에 맞추고 칸보다 넓은 글자는 가로로만 줄인다"""
-        k = (ch, cap, w, h)
+        k = (ch, cap, w, h, var)
         if k in self.cache: return self.cache[k]
         SS = 8; ft = self.font(h * SS); base = round(h * 0.8) * SS; OFF = h * SS // 2          # OFF: 위로 삐져나오는 점(ㅊ ㅎ의 꼭대기 점 따위)을 위해 위에 둔 여백
         big = Image.new('L', (w * SS * 3, h * SS + OFF + OFF // 2), 0)
-        ImageDraw.Draw(big).text((w * SS * 3 // 2, base + OFF), chr(pua(ch, cap)), font=ft, fill=255, anchor='ms')
+        ImageDraw.Draw(big).text((w * SS * 3 // 2, base + OFF), chr(pua(ch, cap, var)), font=ft, fill=255, anchor='ms')
         bb = big.getbbox(); out = Image.new('L', (w, h), 0)
         if bb:
             ink = big.crop((bb[0], bb[1], bb[2], bb[3])); top = bb[1] - OFF; bot = bb[3] - OFF; by = base - top        # by: 잉크 맨 위에서 글줄 바닥까지
@@ -48,10 +54,10 @@ class OESFont:
             out = cell.resize((w, h), Image.BOX).point(lambda v: 255 if v >= thr else 0)
         self.cache[k] = out; return out
 
-    def bits(self, ch, cap, w=8, h=16):
+    def bits(self, ch, cap, w=8, h=16, var=''):
         """화면 글자 그림 -> 위에서 아래로, 왼쪽에서 오른쪽으로 비트를 늘어놓은 정수"""
         v = 0
-        for p in self.mask(ch, cap, w, h).getdata(): v = (v << 1) | (1 if p else 0)
+        for p in self.mask(ch, cap, w, h, var=var).getdata(): v = (v << 1) | (1 if p else 0)
         return v
 
 
